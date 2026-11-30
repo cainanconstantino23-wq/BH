@@ -66,6 +66,15 @@ const getErrorMessage = (error: unknown) => {
   return 'Erro inesperado.';
 };
 
+// Data que ordena cada grupo da fila: envio (aguardando) ou resposta da aprovadora (ajuste/aprovado).
+const queueDate = (post: ApprovalPost, group: ApprovalGroup) => {
+  const last = post.versions.at(-1);
+  const sent = last?.created_at || post.created_at || '';
+  const when = group === 'aguardando' ? sent : last?.responded_at || sent;
+  const time = Date.parse(when);
+  return Number.isNaN(time) ? 0 : time;
+};
+
 const isVideoFile = (file: File) => file.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(file.name);
 
 export default function ApprovalSectionOrange() {
@@ -761,7 +770,13 @@ export default function ApprovalSectionOrange() {
               <div className="p-8 text-center text-xs text-ink-muted">Nenhum vídeo em aprovação.</div>
             ) : (
               GROUPS.map((stage) => {
-                const items = posts.filter((p) => groupOf(stageOf(p.approval_status, p.versions.length)) === stage.id);
+                // Aguardando: pela data em que a versão atual foi enviada. Ajuste/Aprovado: pela data da resposta.
+                // Mais recente em cima.
+                const items = posts
+                  .filter((p) => groupOf(stageOf(p.approval_status, p.versions.length)) === stage.id)
+                  .map((p) => ({ p, at: queueDate(p, stage.id) }))
+                  .sort((a, b) => b.at - a.at)
+                  .map(({ p }) => p);
                 const open = openStages.has(stage.id);
                 const tone = GROUP_TONE[stage.id];
                 return (
