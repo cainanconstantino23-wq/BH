@@ -348,6 +348,27 @@ export default function ApprovalSectionOrange() {
     await refreshPosts();
   };
 
+  // exclui a versão mais recente (ex.: V3 enviada por engano); o vídeo volta para a anterior
+  const [confirmVersionDelete, setConfirmVersionDelete] = useState<number | null>(null);
+  const [deletingVersion, setDeletingVersion] = useState(false);
+  const deleteVersion = async (postId: ApprovalPost['id'], version: number) => {
+    setDeletingVersion(true);
+    const { error } = await supabase.rpc('delete_post_version', { p_post_id: Number(postId), p_version: version });
+    setDeletingVersion(false);
+    setConfirmVersionDelete(null);
+    if (error) {
+      setFeedbackMessage(
+        /delete_post_version/.test(error.message)
+          ? 'Falta rodar a migração 20261201_excluir_versao.sql no Supabase.'
+          : `Não foi possível excluir a versão: ${error.message}`,
+      );
+      return;
+    }
+    setViewVersion(null);
+    setFeedbackMessage(`V${version} excluída. O vídeo voltou para a V${version - 1}.`);
+    await refreshPosts();
+  };
+
   // renomeia a casa do vídeo depois de criado (número e nome)
   const [renaming, setRenaming] = useState<{ id: ApprovalPost['id']; number: string; name: string } | null>(null);
   const [savingName, setSavingName] = useState(false);
@@ -836,7 +857,7 @@ export default function ApprovalSectionOrange() {
                                   key={p.id}
                                   type="button"
                                   aria-pressed={selected}
-                                  onClick={() => { setSelectedPost(p); setViewVersion(null); }}
+                                  onClick={() => { setSelectedPost(p); setViewVersion(null); setConfirmVersionDelete(null); }}
                                   className={`grid w-full grid-cols-[2.75rem_1fr_auto] items-center gap-2.5 rounded-control p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
                                     selected ? 'bg-accent text-white' : 'hover:bg-surface-muted/80'
                                   }`}
@@ -1079,6 +1100,26 @@ export default function ApprovalSectionOrange() {
                       })}
                     </div>
                   )}
+                  {selectedPost.versions.length > 1 && team.can('editar_publicacoes') && (() => {
+                    const last = selectedPost.versions.at(-1)!.version;
+                    return confirmVersionDelete === last ? (
+                      <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-control bg-status-danger-soft px-3 py-2 text-xs text-ink">
+                        <span className="flex-1">Excluir a V{last}? O vídeo volta para a V{last - 1}, com a resposta que ela tinha.</span>
+                        <button type="button" disabled={deletingVersion} onClick={() => void deleteVersion(selectedPost.id, last)} className="inline-flex min-h-8 items-center gap-1 rounded-full bg-status-danger px-3 font-semibold text-white disabled:opacity-50">
+                          {deletingVersion ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Trash2 size={12} aria-hidden="true" />} Excluir V{last}
+                        </button>
+                        <button type="button" onClick={() => setConfirmVersionDelete(null)} className="min-h-8 rounded-full px-3 font-semibold text-ink-muted hover:bg-surface-muted">Cancelar</button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmVersionDelete(last)}
+                        className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-ink-muted transition-colors hover:bg-status-danger-soft hover:text-status-danger"
+                      >
+                        <Trash2 size={12} aria-hidden="true" /> Excluir V{last}
+                      </button>
+                    );
+                  })()}
                 </div>
 
                 <div className="space-y-4">
