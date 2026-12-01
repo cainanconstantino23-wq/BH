@@ -16,7 +16,7 @@ import { useFileDrop } from '@/lib/useFileDrop';
 import { MediaLightbox } from '@/components/media/MediaLightbox';
 import { InstagramImageEditor } from '@/components/media/InstagramImageEditor';
 import { findClosestFormat, findExactFormat, formatPlaceLabel, type InstagramFormat } from '@/lib/instagramFormats';
-import { Plus, Copy, Calendar, Send, Trash2, Image as ImageIcon, X, CheckCircle2, AlertCircle, Eye, Sparkles, Loader2, Upload, ListChecks, RefreshCw, Crop, Check, Video, ChevronRight } from 'lucide-react';
+import { Plus, Copy, Calendar, Send, Trash2, Image as ImageIcon, X, CheckCircle2, AlertCircle, Eye, Sparkles, Loader2, Upload, ListChecks, RefreshCw, Crop, Check, Video, ChevronRight, Pencil } from 'lucide-react';
 
 interface ApprovalVersion {
   version: number;
@@ -345,6 +345,31 @@ export default function ApprovalSectionOrange() {
       })
       .eq('id', postId);
     if (error) setFeedbackMessage('Não foi possível mudar a data. Tente de novo.');
+    await refreshPosts();
+  };
+
+  // renomeia a casa do vídeo depois de criado (número e nome)
+  const [renaming, setRenaming] = useState<{ id: ApprovalPost['id']; number: string; name: string } | null>(null);
+  const [savingName, setSavingName] = useState(false);
+  const saveHouseName = async (postId: ApprovalPost['id']) => {
+    if (!renaming) return;
+    const name = renaming.name.trim();
+    const number = renaming.number.trim();
+    if (!name && !number) {
+      setFeedbackMessage('Preencha o número ou o nome da casa.');
+      return;
+    }
+    setSavingName(true);
+    const { error } = await supabase
+      .from('posts')
+      .update({ house_name: name, house_number: number || null, title: houseLabel(name, number) })
+      .eq('id', postId);
+    setSavingName(false);
+    if (error) {
+      setFeedbackMessage(`Não foi possível renomear: ${error.message}`);
+      return;
+    }
+    setRenaming(null);
     await refreshPosts();
   };
 
@@ -887,7 +912,49 @@ export default function ApprovalSectionOrange() {
                     </span>
                   </div>
 
-                  <h3 className="mt-2 break-words text-base font-semibold leading-snug text-ink">{selectedPost.house_label}</h3>
+                  {renaming && renaming.id === selectedPost.id ? (
+                    <form
+                      onSubmit={(event) => { event.preventDefault(); void saveHouseName(selectedPost.id); }}
+                      className="mt-2 flex flex-wrap items-center gap-2 text-sm"
+                    >
+                      <input
+                        value={renaming.number}
+                        onChange={(event) => setRenaming({ ...renaming, number: event.target.value })}
+                        onKeyDown={(event) => event.key === 'Escape' && setRenaming(null)}
+                        aria-label="Número da casa"
+                        placeholder="Nº"
+                        className="min-h-9 w-16 rounded-control border border-border bg-surface px-2.5 text-ink"
+                      />
+                      <input
+                        value={renaming.name}
+                        onChange={(event) => setRenaming({ ...renaming, name: event.target.value })}
+                        onKeyDown={(event) => event.key === 'Escape' && setRenaming(null)}
+                        aria-label="Nome da casa"
+                        placeholder="Nome da casa"
+                        autoFocus
+                        className="min-h-9 min-w-0 flex-1 rounded-control border border-border bg-surface px-2.5 font-semibold text-ink"
+                      />
+                      <button type="submit" disabled={savingName} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-accent px-3 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-40">
+                        {savingName ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Check size={13} aria-hidden="true" />} Salvar
+                      </button>
+                      <button type="button" onClick={() => setRenaming(null)} className="min-h-9 rounded-full px-3 text-xs font-semibold text-ink-muted hover:bg-surface-muted">Cancelar</button>
+                    </form>
+                  ) : (
+                    <div className="group/nome mt-2 flex items-start gap-1.5">
+                      <h3 className="break-words text-base font-semibold leading-snug text-ink">{selectedPost.house_label}</h3>
+                      {team.can('editar_publicacoes') && (
+                        <button
+                          type="button"
+                          onClick={() => setRenaming({ id: selectedPost.id, number: selectedPost.house_number, name: selectedPost.house_name === 'Casa' && !selectedPost.house_number ? '' : selectedPost.house_name })}
+                          aria-label="Editar nome da casa"
+                          title="Editar nome da casa"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-muted opacity-60 transition-opacity hover:bg-surface-muted hover:text-ink hover:opacity-100 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/nome:opacity-100"
+                        >
+                          <Pencil size={13} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {/* data planejada (ou agendada): muda aqui, na tela de Publicar ou arrastando na Grade do feed */}
                   {selectedPost.publish_status !== 'published' && selectedPost.publish_status !== 'processing' && team.can('reagendar_publicacoes') ? (
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">

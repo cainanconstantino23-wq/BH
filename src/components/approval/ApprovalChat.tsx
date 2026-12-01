@@ -176,6 +176,29 @@ export function ApprovalChat({ postId, status, versions, messages, currentVersio
                 </li>
               );
             }
+            // comentário da equipe ao enviar versão ou mudar status: balão azul à direita (espelho do amarelo da Thereza)
+            if ((item.kind === 'enviado' || item.kind === 'decisao') && item.text) {
+              const Icon = item.kind === 'decisao' ? STAGE_TONE[item.stage].icon : Upload;
+              const title =
+                item.kind === 'enviado'
+                  ? `V${item.version} enviada para aprovação`
+                  : `Mudou o status para ${STAGE_LABEL[item.stage] ?? item.stage}`;
+              return (
+                <li key={`e-${index}`} className="flex justify-end">
+                  <div className="max-w-[85%]">
+                    <p className="mb-0.5 text-right text-[11px] text-ink-muted">
+                      {item.by || 'Equipe'} · {when(item.at)}
+                    </p>
+                    <div className="rounded-2xl rounded-tr-md border border-blue-200 bg-blue-50 px-3 py-2 text-[13px] text-ink">
+                      <p className="flex items-center gap-1.5 font-semibold text-blue-700">
+                        <Icon size={13} strokeWidth={2.6} aria-hidden="true" /> {title}
+                      </p>
+                      <p className="mt-1 whitespace-pre-line leading-snug">{item.text}</p>
+                    </div>
+                  </div>
+                </li>
+              );
+            }
             // linhas do sistema: envio de versão, status mudado pela equipe, volta para aguardando
             const tone = STAGE_TONE[item.stage];
             const Icon = item.kind === 'decisao' ? tone.icon : Upload;
