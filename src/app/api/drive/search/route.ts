@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getActiveMember } from '@/lib/team-server';
 import { DriveNotConnectedError, driveFetch } from '@/lib/google/drive';
-import { onlyVisible } from '@/lib/google/driveAccess';
+import { onlyVisible, rememberParents } from '@/lib/google/driveAccess';
 import type { DriveEntry } from '@/app/api/drive/list/route';
 
 // Busca pastas pelo nome só em "Compartilhados comigo" (Meu Drive e drives compartilhados bloqueados: src/lib/google/driveAccess.ts).
@@ -37,6 +37,7 @@ export async function GET(request: NextRequest) {
       fields: 'files(id,name,parents)',
     });
     const found = (((await response.json()) as { files?: { id: string; name: string; parents?: string[] }[] }).files ?? []).filter((file) => !file.name.startsWith('.'));
+    await rememberParents(found.flatMap((file) => (file.parents?.[0] ? [{ id: file.id, parent: file.parents[0] }] : [])));
     const allowed = new Set(await onlyVisible(member, found.map((file) => file.id)));
     const files = found.filter((file) => allowed.has(file.id));
 

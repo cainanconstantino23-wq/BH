@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { driveFetch } from '@/lib/google/drive';
+import { createAdminClient } from '@/utils/supabase/admin';
 import { type DriveFolder, isWithinFolders } from '@/lib/google/driveScope';
 
 // REGRA DO PROJETO (21/11/2026): o app só enxerga o que está em "Compartilhados comigo" no Drive conectado.
@@ -18,8 +19,43 @@ const MAX_DEPTH = 12;
 const TTL = 10 * 60 * 1000;
 const cache = new Map<string, { ok: boolean; at: number }>();
 
-const meta = async (id: string): Promise<Meta> =>
-  (await (await driveFetch(`/files/${encodeURIComponent(id)}`, { fields: 'id,ownedByMe,parents,driveId', supportsAllDrives: 'true' })).json()) as Meta;
+// ---------------------------------------------------------------
+// Pasta de cima aprendida nas listagens (tabela drive_parents, 02/12/2026): em algumas pastas compartilhadas o Google
+// não devolve "parents" em files.get (só na listagem da pasta de cima). Sem isso a subida até a pasta liberada para.
+// Só gravamos o que o próprio Drive listou ("X está em P"); a decisão de acesso continua sendo subir até a pasta liberada.
+
+const learned = new Map<string, string>();
+
+/** Registra "id está dentro de parent", vindo de uma listagem do Drive. Erro ao gravar não impede a resposta. */
+export async function rememberParents(rows: { id: string; parent: string }[]) {
+  const fresh = rows.filter((row) => row.id && row.parent && learned.get(row.id) !== row.parent);
+  if (!fresh.length) return;
+  if (learned.size > 20000) learned.clear();
+  for (const row of fresh) learned.set(row.id, row.parent);
+  const seenAt = new Date().toISOString();
+  const { error } = await createAdminClient()
+    .from('drive_parents')
+    .upsert(fresh.map((row) => ({ id: row.id, parent: row.parent, seen_at: seenAt })), { onConflict: 'id' });
+  if (error) console.error('Falha ao gravar drive_parents:', error.message);
+}
+
+async function learnedParent(id: string): Promise<string | null> {
+  const hit = learned.get(id);
+  if (hit) return hit;
+  const { data } = await createAdminClient().from('drive_parents').select('parent').eq('id', id).maybeSingle();
+  const parent = (data as { parent?: string } | null)?.parent ?? null;
+  if (parent) learned.set(id, parent);
+  return parent;
+}
+
+const meta = async (id: string): Promise<Meta> => {
+  const row = (await (await driveFetch(`/files/${encodeURIComponent(id)}`, { fields: 'id,ownedByMe,parents,driveId', supportsAllDrives: 'true' })).json()) as Meta;
+  if (!row.parents?.length) {
+    const parent = await learnedParent(id).catch(() => null);
+    if (parent) row.parents = [parent];
+  }
+  return row;
+};
 
 const remember = (ids: string[], ok: boolean) => {
   const at = Date.now();

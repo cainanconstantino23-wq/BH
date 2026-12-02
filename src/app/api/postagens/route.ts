@@ -101,8 +101,7 @@ function sheetRows(sheet: ExcelJS.Worksheet) {
 export async function GET() {
   const member = await getActiveMember();
   if (!member) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: noStore });
-  // a planilha lista todas as casas: quem só vê algumas pastas do Drive não abre a tabela
-  if (member.driveFolders) return NextResponse.json({ error: 'drive_restrito' }, { status: 403, headers: noStore });
+  // aberta para toda a equipe (02/12/2026), inclusive quem só vê algumas pastas do Drive
 
   try {
     const file = await findFile();

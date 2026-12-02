@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getActiveMember } from '@/lib/team-server';
 import { DRIVE_ID, DriveNotConnectedError, driveFetch } from '@/lib/google/drive';
-import { canSeeDriveItem } from '@/lib/google/driveAccess';
+import { canSeeDriveItem, rememberParents } from '@/lib/google/driveAccess';
 
 // Conteúdo de uma pasta do Drive: subpastas e imagens (e vídeos só com ?videos=1, para o estúdio de capas).
 // folder = "shared" (Compartilhados comigo) ou o ID de uma pasta dentro dele.
@@ -62,6 +62,8 @@ export async function GET(request: NextRequest) {
       ...(pageToken ? { pageToken } : {}),
     });
     const data = (await response.json()) as { nextPageToken?: string; files?: RawFile[] };
+    // o que está nesta pasta (o Google às vezes esconde a pasta de cima em files.get; ver driveAccess.ts)
+    if (folder !== 'shared') await rememberParents((data.files ?? []).filter((file) => !file.shortcutDetails).map((file) => ({ id: file.id, parent: folder })));
 
     const entries: DriveEntry[] = [];
     for (const file of data.files ?? []) {
