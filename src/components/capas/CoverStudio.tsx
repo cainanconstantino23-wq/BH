@@ -574,7 +574,9 @@ function FolderBrowser({ initialQuery = '', exitLabel, saved, onOpenHouse, onClo
 
   const go = (nextPath: Crumb[], nextSource: Source = source) => {
     setDirection(nextPath.length >= path.length && nextSource === source ? 1 : -1);
-    setEntries(null);
+    // mesma pasta (ex.: tocar em "Compartilhados comigo" já estando nela): o efeito não roda de novo, então manter a lista
+    const nextFolderId = nextPath.length ? nextPath[nextPath.length - 1].id : nextSource;
+    if (nextFolderId !== folderId) setEntries(null);
     setQuery('');
     setHits(null);
     setSource(nextSource);
