@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GROUPS, STAGES, chatItems, groupOf, stageOf, stagePath, timelineEvents } from './videoApproval.ts';
+import { GROUPS, STAGES, chatItems, edicaoCopyText, groupOf, stageOf, stagePath, timelineEvents } from './videoApproval.ts';
 
 const v = (version: number, decision = '', extra: Record<string, string> = {}) => ({
   version, decision, created_at: `2026-11-${10 + version}T12:00:00Z`, created_by_label: 'Ana', note: '', feedback: '', responded_at: '', responded_by_label: '', ...extra,
@@ -96,4 +96,34 @@ test('chatItems junta envios, decisões e mensagens por horário', () => {
   ]);
   const pending = chatItems([v(1)], [msg(3, '2026-11-20T00:00:00Z')]);
   assert.deepEqual(pending.map((i) => i.kind), ['enviado', 'mensagem', 'esperando']);
+});
+
+test('edicaoCopyText: casa, pedido da versão atual + mensagens da Thereza depois dela, vídeo e linha da Edição', () => {
+  const texto = edicaoCopyText({
+    house_label: 'Casa 11 · Lia',
+    media_url: 'https://pub-x.r2.dev/uploads/1.mp4',
+    versions: [
+      { version: 1, media_url: 'https://pub-x.r2.dev/uploads/1.mp4', created_at: '2026-11-10T12:00:00Z', feedback: 'antigo' },
+      { version: 2, media_url: 'https://pub-x.r2.dev/uploads/2.MOV', created_at: '2026-11-12T12:00:00Z', feedback: 'Mostrar mais a piscina' },
+    ],
+    messages: [
+      { author_kind: 'aprovadora', body: 'mensagem velha', created_at: '2026-11-11T12:00:00Z' },
+      { author_kind: 'equipe', body: 'ok, vamos ajustar', created_at: '2026-11-13T12:00:00Z' },
+      { author_kind: 'aprovadora', body: 'Tirar a música', created_at: '2026-11-13T13:00:00Z' },
+      { author_kind: 'aprovadora', body: 'Mostrar mais a piscina', created_at: '2026-11-13T14:00:00Z' },
+    ],
+  });
+  const linha = texto.split('\n').at(-1)!;
+  assert.ok(linha.startsWith('#edicao-daime '));
+  assert.deepEqual(JSON.parse(linha.slice('#edicao-daime '.length)), {
+    v: 1, casa: 'Casa 11 · Lia', pedido: 'Mostrar mais a piscina\nTirar a música', video: 'https://pub-x.r2.dev/uploads/2.MOV', nome: 'Casa 11 · Lia V2.mov',
+  });
+  assert.match(texto, /^Para a Edição Daime/);
+});
+
+test('edicaoCopyText sem versões usa o vídeo e a resposta do post', () => {
+  const linha = edicaoCopyText({ house_label: 'Casa', media_url: 'https://pub-x.r2.dev/uploads/a.mp4', client_feedback: 'Cortar o início', versions: [], messages: [] }).split('\n').at(-1)!;
+  const d = JSON.parse(linha.slice('#edicao-daime '.length));
+  assert.equal(d.pedido, 'Cortar o início');
+  assert.equal(d.nome, 'Casa.mp4');
 });

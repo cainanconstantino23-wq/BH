@@ -7,7 +7,7 @@ import { uploadMedia } from '@/lib/uploadImage';
 import { MediaPreview } from '@/components/MediaPreview';
 import { GROUP_TONE, StagePathBars, StageTimeline, STAGE_TONE } from '@/components/approval/VideoStages';
 import { ApprovalChat } from '@/components/approval/ApprovalChat';
-import { GROUPS, STAGES, groupOf, stageOf, stagePath, type ApprovalGroup, type ChatMessage, type PastResponse } from '@/lib/videoApproval';
+import { GROUPS, STAGES, edicaoCopyText, groupOf, stageOf, stagePath, type ApprovalGroup, type ChatMessage, type PastResponse } from '@/lib/videoApproval';
 import { useTeam } from '@/lib/team';
 import { useDismiss } from '@/lib/useDismiss';
 import { guessHouseFromFileName, houseLabel } from '@/lib/house';
@@ -84,6 +84,7 @@ export default function ApprovalSectionOrange() {
   const [loading, setLoading] = useState(true);
   const [selectedPost, setSelectedPost] = useState<ApprovalPost | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedEdicao, setCopiedEdicao] = useState<string | null>(null);
   const [activeViewers, setActiveViewers] = useState<number>(0);
   
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -684,6 +685,19 @@ export default function ApprovalSectionOrange() {
     }
   };
 
+  // Ajuste pedido: copia casa, pedido da Thereza e vídeo para colar no "Voltou da cliente" da Edição do site Daime.
+  const copyToEdicao = async (post: ApprovalPost) => {
+    try {
+      await navigator.clipboard.writeText(edicaoCopyText(post));
+      setCopiedEdicao(String(post.id));
+      setFeedbackMessage('Copiado. Na Edição, abra “Voltou da cliente” e clique em “Colar do BH”.');
+      window.setTimeout(() => setCopiedEdicao(null), 3000);
+    } catch (error) {
+      console.error('Não foi possível copiar para a Edição:', error);
+      setFeedbackMessage('Não foi possível copiar. Tente de novo.');
+    }
+  };
+
   const copyApprovalLink = async (rawToken: string, postId: string | number) => {
     const cleanToken = rawToken.trim().replace(/[()]/g, '');
     const link = `${window.location.origin}/approval/${cleanToken}`;
@@ -1011,7 +1025,18 @@ export default function ApprovalSectionOrange() {
                   ) : null}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {groupOf(stageOf(selectedPost.approval_status, selectedPost.versions.length)) === 'ajuste' && (
+                    <button
+                      type="button"
+                      onClick={() => void copyToEdicao(selectedPost)}
+                      title="Copia casa, pedido da Thereza e vídeo para o “Voltou da cliente” da Edição"
+                      className="flex min-h-11 items-center gap-2 rounded-full border border-border bg-white/80 px-3 text-xs font-semibold text-ink transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    >
+                      {copiedEdicao === String(selectedPost.id) ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                      {copiedEdicao === String(selectedPost.id) ? 'Copiado!' : 'Copiar para a Edição'}
+                    </button>
+                  )}
                   {team.can('editar_publicacoes') && (
                     <button
                       type="button"

@@ -150,3 +150,34 @@ export function chatItems(versions: TimelineVersion[], messages: ChatMessage[]):
     .map(({ item }) => item);
   return waiting ? [...sorted, waiting] : sorted;
 }
+
+/**
+ * Texto do botão "Copiar para a Edição": vai para o "Voltou da cliente" da Edição do site Daime ("Colar do BH").
+ * Legível para quem lê e, na última linha, os dados que a Edição lê (#edicao-daime + JSON).
+ * O pedido junta a resposta da Thereza na versão atual e as mensagens dela depois do envio dessa versão.
+ */
+export function edicaoCopyText(post: {
+  house_label: string;
+  media_url: string;
+  client_feedback?: string;
+  versions: { version: number; media_url: string; created_at: string; feedback: string }[];
+  messages: { author_kind: string; body: string; created_at: string }[];
+}): string {
+  const last = post.versions.at(-1);
+  const since = last?.created_at ? Date.parse(last.created_at) : 0;
+  const parts = [last?.feedback || post.client_feedback || '']
+    .concat(post.messages.filter((m) => m.author_kind === 'aprovadora' && (!since || Date.parse(m.created_at) >= since)).map((m) => m.body))
+    .map((t) => t.trim())
+    .filter((t, i, all) => t && all.indexOf(t) === i);
+  const video = last?.media_url || post.media_url;
+  const ext = /\.([A-Za-z0-9]{1,5})(?:\?|$)/.exec(video)?.[1]?.toLowerCase() || 'mp4';
+  const nome = `${post.house_label}${last ? ` V${last.version}` : ''}.${ext}`;
+  const pedido = parts.join('\n');
+  return [
+    'Para a Edição Daime: abra “Voltou da cliente” e clique em “Colar do BH”.',
+    `Casa: ${post.house_label}`,
+    `Pedido: ${pedido || '(sem texto)'}`,
+    `Vídeo: ${video}`,
+    `#edicao-daime ${JSON.stringify({ v: 1, casa: post.house_label, pedido, video, nome })}`,
+  ].join('\n');
+}
