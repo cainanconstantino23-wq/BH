@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
-import { isVideoMedia } from '@/lib/media';
+import { isVideoMedia, probeVideo } from '@/lib/media';
+import { videoQualityWarning } from '@/lib/videoQuality';
 import { uploadMedia } from '@/lib/uploadImage';
 import { MediaPreview } from '@/components/MediaPreview';
 import { GROUP_TONE, StagePathBars, StageTimeline, STAGE_TONE } from '@/components/approval/VideoStages';
@@ -449,6 +450,17 @@ export default function ApprovalSectionOrange() {
     setFeedbackMessage(`Imagem ajustada para ${formatPlaceLabel(format)}: ${format.width} × ${format.height} px (${format.ratioLabel}).`);
   };
 
+  // Confere resolução e peso do vídeo escolhido; o aviso não bloqueia o envio.
+  // O contador ignora a resposta de um vídeo que já foi trocado por outro.
+  const probeCounter = useRef(0);
+  const warnVideoQuality = (selectedFile: File, show: (message: string) => void) => {
+    const id = ++probeCounter.current;
+    probeVideo(selectedFile).then((info) => {
+      const warning = info ? videoQualityWarning(info) : null;
+      if (warning && id === probeCounter.current) show(warning);
+    });
+  };
+
   const chooseFile = (selectedFile: File) => {
     // Aprovação vídeos: só vídeo (fotos são aprovadas na Aprovação fotos)
     if (!isVideoFile(selectedFile)) {
@@ -458,6 +470,7 @@ export default function ApprovalSectionOrange() {
     setFile(selectedFile);
     readMediaDims(selectedFile);
     setFeedbackMessage('');
+    warnVideoQuality(selectedFile, setFeedbackMessage);
     // Nome e número da casa pelo nome do arquivo, só nos campos ainda vazios.
     const guess = guessHouseFromFileName(selectedFile.name);
     if (guess.name) setHouseName((current) => current || guess.name);
@@ -626,6 +639,7 @@ export default function ApprovalSectionOrange() {
     }
     setVersionFile(chosen);
     setVersionError('');
+    warnVideoQuality(chosen, setVersionError);
     setVersionPreview((previous) => {
       if (previous) URL.revokeObjectURL(previous);
       return URL.createObjectURL(chosen);

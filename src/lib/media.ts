@@ -1,3 +1,4 @@
+import { readCodedSize, type VideoInfo } from '@/lib/videoQuality';
 const videoExtensions = new Set(['mp4', 'm4v', 'mov', 'webm', 'ogv', 'ogg', 'avi', 'mkv']);
 
 export const isVideoMedia = (mediaUrl: string, mediaType?: string) => {
@@ -23,7 +24,7 @@ export const coverUrlFor = (mediaUrl: string, mediaType?: string) => {
   return isR2 ? `${clean}.jpg?v=2` : null;
 };
 
-/** Tira um quadro do vídeo (no navegador, do arquivo local) e devolve um JPG de até 720 px. */
+/** Tira um quadro do vídeo (no navegador, do arquivo local) e devolve um JPG de até 1920 px (nítido no celular). */
 export function captureVideoCover(file: File, atSeconds = 0.5): Promise<Blob | null> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
@@ -47,15 +48,50 @@ export function captureVideoCover(file: File, atSeconds = 0.5): Promise<Blob | n
     };
     video.onseeked = () => {
       window.clearTimeout(timer);
-      const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight, 1));
+      const scale = Math.min(1, 1920 / Math.max(video.videoWidth, video.videoHeight, 1));
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(video.videoWidth * scale);
       canvas.height = Math.round(video.videoHeight * scale);
       const context = canvas.getContext('2d');
       if (!context || !canvas.width) return finish(null);
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob((blob) => finish(blob), 'image/jpeg', 0.82);
+      canvas.toBlob((blob) => finish(blob), 'image/jpeg', 0.9);
     };
+    video.src = url;
+  });
+}
+
+/**
+ * Lê medidas exibidas, duração e pixels gravados de um vídeo local (sem enviar nada).
+ * null se o navegador não conseguir ler.
+ */
+export async function probeVideo(file: File): Promise<VideoInfo | null> {
+  const shown = await readShownSize(file);
+  if (!shown) return null;
+  const coded = await readCodedSize(
+    async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer()),
+    file.size,
+  ).catch(() => null);
+  return coded ? { ...shown, codedWidth: coded.width, codedHeight: coded.height } : shown;
+}
+
+function readShownSize(file: File): Promise<VideoInfo | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    const finish = (info: VideoInfo | null) => {
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      video.removeAttribute('src');
+      video.load();
+      resolve(info);
+    };
+    const timer = window.setTimeout(() => finish(null), 10000);
+    video.muted = true;
+    video.preload = 'metadata';
+    video.onerror = () => finish(null);
+    video.onloadedmetadata = () =>
+      finish({ width: video.videoWidth, height: video.videoHeight, duration: video.duration, size: file.size });
     video.src = url;
   });
 }
