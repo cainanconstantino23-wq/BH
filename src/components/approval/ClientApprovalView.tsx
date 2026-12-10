@@ -168,7 +168,6 @@ export function ClientApprovalView({ post, onRespond, onMessage, backHref }: Cli
   const isCurrent = viewedVersion === currentVersion;
   const mediaUrl = isCurrent ? post.mediaUrl || viewed?.mediaUrl || '' : viewed?.mediaUrl || '';
   const mediaType = isCurrent ? post.mediaType : viewed?.mediaType ?? 'image';
-  const caption = isCurrent ? post.caption : viewed?.caption ?? '';
   const hasVersions = versions.length > 1;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -297,17 +296,6 @@ export function ClientApprovalView({ post, onRespond, onMessage, backHref }: Cli
             <section className="mt-8 border-t border-bh-linha pt-6">
               <h2 className="text-[0.95rem] font-medium text-bh-tinta">O que mudou na versão {viewed.version}</h2>
               <p className="mt-3 max-w-[62ch] whitespace-pre-line text-base leading-[1.65] text-bh-tinta">{viewed.note}</p>
-            </section>
-          )}
-
-          {caption && (
-            <section className="mt-8 border-t border-bh-linha pt-6">
-              <h2 className="text-[0.95rem] font-medium text-bh-tinta">
-                Legenda da publicação{hasVersions ? ` · versão ${viewedVersion}` : ''}
-              </h2>
-              <p className="mt-3 max-w-[62ch] whitespace-pre-line text-base leading-[1.65] text-bh-tinta">
-                {caption}
-              </p>
             </section>
           )}
 

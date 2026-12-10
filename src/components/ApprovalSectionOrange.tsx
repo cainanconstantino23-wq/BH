@@ -17,7 +17,7 @@ import { useFileDrop } from '@/lib/useFileDrop';
 import { MediaLightbox } from '@/components/media/MediaLightbox';
 import { InstagramImageEditor } from '@/components/media/InstagramImageEditor';
 import { findClosestFormat, findExactFormat, formatPlaceLabel, type InstagramFormat } from '@/lib/instagramFormats';
-import { Plus, Copy, Calendar, Send, Trash2, Image as ImageIcon, X, CheckCircle2, AlertCircle, Eye, Sparkles, Loader2, Upload, ListChecks, RefreshCw, Crop, Check, Video, ChevronRight, Pencil } from 'lucide-react';
+import { Plus, Copy, Calendar, Send, Trash2, Image as ImageIcon, X, CheckCircle2, AlertCircle, Eye, Loader2, Upload, ListChecks, RefreshCw, Crop, Check, Video, ChevronRight, Pencil } from 'lucide-react';
 
 interface ApprovalVersion {
   version: number;
@@ -116,7 +116,6 @@ export default function ApprovalSectionOrange() {
   const closeCreateModal = useCallback(() => setIsModalOpen(false), []);
   const createDismiss = useDismiss(isModalOpen, closeCreateModal, submitting || mediaLightboxOpen || imageEditorOpen);
   const [feedbackMessage, setFeedbackMessage] = useState('');
-  const [generatingCopy, setGeneratingCopy] = useState(false);
   // Tela de envio no centro: progresso real, depois sucesso ou erro em linguagem simples.
   const [sendState, setSendState] = useState<SendState | null>(null);
   // Link único com os vídeos em aprovação, em ajuste e aprovados (/aprovar/[token])
@@ -562,34 +561,6 @@ export default function ApprovalSectionOrange() {
     }
   };
 
-  // Botão "Gerar legenda": a IA escreve (ou melhora) a legenda do Reels a partir da casa e do rascunho.
-  const generateCopy = async () => {
-    if (!houseName.trim() && !caption.trim()) {
-      setFeedbackMessage('Preencha o nome da casa ou escreva umas palavras sobre ela para gerar a legenda.');
-      return;
-    }
-    setGeneratingCopy(true);
-    setFeedbackMessage('');
-    try {
-      const response = await fetch('/api/copy/reels', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ houseName: houseLabel(houseName, houseNumber), notes: caption, currentCaption: caption, format: 'REEL' }),
-      });
-      const result = (await response.json().catch(() => ({}))) as { caption?: string; error?: string };
-      if (!response.ok || !result.caption) {
-        setFeedbackMessage(result.error ?? 'Não foi possível gerar a legenda.');
-        return;
-      }
-      setCaption(result.caption);
-      setFeedbackMessage('Legenda gerada. Revise antes de enviar para aprovação.');
-    } catch {
-      setFeedbackMessage('Sem conexão para gerar a legenda. Tente de novo.');
-    } finally {
-      setGeneratingCopy(false);
-    }
-  };
-
   const loadListLink = async (renew = false) => {
     if (renew && !confirm('Gerar um link novo? O link antigo deixa de abrir.')) return;
     setListLoading(true);
@@ -661,9 +632,8 @@ export default function ApprovalSectionOrange() {
   // Envia a V2, V3... no mesmo link: o post volta para "pendente" e o aprovador vê todas as versões.
   const handleSendNewVersion = async () => {
     if (!selectedPost) return;
-    const captionChanged = versionCaption.trim() !== selectedPost.caption.trim();
-    if (!versionFile && !captionChanged) {
-      setVersionError('Escolha o vídeo corrigido, ou altere a legenda.');
+    if (!versionFile) {
+      setVersionError('Escolha o vídeo corrigido.');
       return;
     }
     const kind = versionFile ? (isVideoFile(versionFile) ? 'video' : 'foto') : selectedPost.media_type === 'video' ? 'video' : 'foto';
@@ -726,8 +696,10 @@ export default function ApprovalSectionOrange() {
     }
   };
 
+  // lixeira do topo: confirma no próprio cartão; com V2+ a primeira opção é tirar só a última versão
+  const [confirmPostDelete, setConfirmPostDelete] = useState<ApprovalPost['id'] | null>(null);
   const deletePost = async (postId: string | number) => {
-    if (!confirm('Deseja eliminar este registo de aprovação?')) return;
+    setConfirmPostDelete(null);
     try {
       const { error } = await supabase.from('posts').delete().eq('id', postId);
       if (error) throw error;
@@ -1063,7 +1035,7 @@ export default function ApprovalSectionOrange() {
                   {team.can('apagar_publicacoes') && <button
                     type="button"
                     aria-label={`Excluir publicação de ${selectedPost.house_label}`}
-                    onClick={() => deletePost(selectedPost.id)}
+                    onClick={() => setConfirmPostDelete(selectedPost.id)}
                     className="flex min-h-11 min-w-11 items-center justify-center rounded-control text-ink-muted transition-colors hover:bg-status-danger-soft hover:text-status-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     title="Excluir publicação"
                   >
@@ -1071,6 +1043,45 @@ export default function ApprovalSectionOrange() {
                   </button>}
                 </div>
               </div>
+
+              {confirmPostDelete === selectedPost.id && (() => {
+                const last = selectedPost.versions.at(-1)?.version ?? 1;
+                const canVersion = last > 1 && team.can('editar_publicacoes');
+                return (
+                  <div role="alert" className="space-y-3 rounded-control bg-status-danger-soft p-4 text-sm text-ink">
+                    <p className="font-semibold">
+                      {canVersion ? 'O que você quer excluir?' : 'Excluir este vídeo da aprovação?'}
+                    </p>
+                    <p className="text-xs text-ink-muted">
+                      {canVersion
+                        ? `Excluir a V${last} volta o vídeo para a V${last - 1}, com a resposta que ela tinha. Excluir o vídeo inteiro apaga todas as versões (V1 a V${last}) e o chat, sem volta.`
+                        : 'Apaga o vídeo, as respostas e o chat, sem volta. O link do cliente para de funcionar.'}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {canVersion && (
+                        <button
+                          type="button"
+                          disabled={deletingVersion}
+                          onClick={() => { setConfirmPostDelete(null); void deleteVersion(selectedPost.id, last); }}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-brand-plum px-3.5 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          <Trash2 size={13} aria-hidden="true" /> Excluir só a V{last}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void deletePost(selectedPost.id)}
+                        className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold ${canVersion ? 'border border-status-danger text-status-danger hover:bg-status-danger hover:text-white' : 'bg-status-danger text-white'}`}
+                      >
+                        {canVersion ? `Excluir o vídeo inteiro (V1 a V${last})` : 'Excluir vídeo'}
+                      </button>
+                      <button type="button" onClick={() => setConfirmPostDelete(null)} className="min-h-9 rounded-full px-3.5 text-xs font-semibold text-ink-muted hover:bg-surface-muted">
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {team.can('enviar_link_aprovacao') && <div className="space-y-3 rounded-panel border border-border bg-canvas p-4">
                 <label htmlFor="approval-link" className="block text-[13px] font-semibold text-ink-muted">
@@ -1163,10 +1174,6 @@ export default function ApprovalSectionOrange() {
 
                 <div className="space-y-4">
                   <div>
-                    <h4 className="mb-1.5 text-[13px] font-semibold text-ink-muted">Legenda / copy</h4>
-                    <div className="max-h-36 overflow-y-auto rounded-control border border-border bg-canvas p-3 text-xs font-medium text-ink">
-                      {selectedPost.caption || 'Sem legenda inserida.'}
-                    </div>
 
                     {selectedPost.versions.length > 0 ? (
                       <div className="mt-4">
@@ -1276,15 +1283,6 @@ export default function ApprovalSectionOrange() {
               </fieldset>
 
               <div className="space-y-3 cartao rounded-panel p-4">
-                <textarea
-                  value={caption}
-                  onChange={(e) => { setCaption(e.target.value); setFeedbackMessage(''); }}
-                  placeholder="Escreva sua legenda aqui..."
-                  rows={6}
-                  maxLength={2200}
-                  aria-label="Legenda para o cliente"
-                  className="min-h-28 w-full resize-y text-sm font-medium text-ink placeholder:text-ink-muted focus-visible:outline-none"
-                />
 
                 {/* Miniatura: clicar abre em tamanho grande; o X remove para escolher outra */}
                 {file && mediaPreview && (
@@ -1359,19 +1357,6 @@ export default function ApprovalSectionOrange() {
                     <span>{file ? 'Substituir vídeo' : 'Selecionar vídeo'}</span>
                     <input type="file" accept="video/*" onChange={handleFileChange} className="sr-only" aria-label="Selecionar vídeo" />
                   </label>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px]">{caption.length}/2200 caracteres</span>
-                    <button
-                      type="button"
-                      onClick={() => void generateCopy()}
-                      disabled={generatingCopy || submitting}
-                      title="Gerar legenda de Reels com IA a partir da casa e do que você escreveu"
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-accent px-3 text-xs font-semibold text-white transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
-                    >
-                      {generatingCopy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}
-                      {generatingCopy ? 'Gerando…' : 'Gerar legenda'}
-                    </button>
-                  </div>
                 </div>
               </div>
 
@@ -1491,17 +1476,6 @@ export default function ApprovalSectionOrange() {
                   maxLength={1000}
                   placeholder="Ex: troquei a cena de abertura pela vista da piscina."
                   className="w-full resize-y rounded-control border border-border bg-canvas p-3 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                />
-              </label>
-
-              <label className="block space-y-1.5">
-                <span className="block text-xs font-semibold text-ink">Legenda</span>
-                <textarea
-                  value={versionCaption}
-                  onChange={(e) => { setVersionCaption(e.target.value); setVersionError(''); }}
-                  rows={5}
-                  maxLength={2200}
-                  className="w-full resize-y rounded-control border border-border bg-canvas p-3 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 />
               </label>
 
