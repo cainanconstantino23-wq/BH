@@ -4,12 +4,12 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { ChevronRight, Film, LoaderCircle, PencilLine } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Film, LoaderCircle, PencilLine } from 'lucide-react';
 import { formatSchedule } from '@/components/approval/ClientApprovalView';
 import { MediaPreview } from '@/components/MediaPreview';
 import type { ApprovalListItem } from '@/app/api/approval-list/[token]/route';
 
-// Lista para o aprovador: todos os posts ainda não aprovados num link só.
+// Lista para o aprovador: vídeos em aprovação, em ajuste e aprovados num link só.
 // Cada cartão abre a página do post (/approval/[token]), que tem o botão de voltar para cá.
 
 type LoadState = { status: 'loading' } | { status: 'missing' } | { status: 'ready'; items: ApprovalListItem[] };
@@ -38,6 +38,7 @@ export default function ApprovalListPage() {
 
   const pending = state.status === 'ready' ? state.items.filter((item) => item.status === 'pending') : [];
   const waiting = state.status === 'ready' ? state.items.filter((item) => item.status === 'changes_requested') : [];
+  const approved = state.status === 'ready' ? state.items.filter((item) => item.status === 'approved') : [];
 
   return (
     <main className="min-h-dvh bg-bh-cal font-display text-bh-tinta antialiased">
@@ -95,6 +96,18 @@ export default function ApprovalListPage() {
                 </div>
               </section>
             )}
+
+            {approved.length > 0 && (
+              <section className="mt-14 border-t border-bh-linha pt-8">
+                <h2 className="text-[1.375rem] font-normal">Aprovados</h2>
+                <p className="mt-1.5 text-[0.95rem] text-bh-tinta-suave">
+                  Já aprovados por você. Saem daqui quando forem publicados.
+                </p>
+                <div className="mt-6">
+                  <ItemGrid items={approved} listToken={token} approved />
+                </div>
+              </section>
+            )}
           </>
         )}
       </div>
@@ -102,7 +115,17 @@ export default function ApprovalListPage() {
   );
 }
 
-function ItemGrid({ items, listToken, muted = false }: { items: ApprovalListItem[]; listToken: string; muted?: boolean }) {
+function ItemGrid({
+  items,
+  listToken,
+  muted = false,
+  approved = false,
+}: {
+  items: ApprovalListItem[];
+  listToken: string;
+  muted?: boolean;
+  approved?: boolean;
+}) {
   return (
     <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
       {items.map((item) => {
@@ -130,6 +153,11 @@ function ItemGrid({ items, listToken, muted = false }: { items: ApprovalListItem
                     <span className="flex h-7 w-7 items-center justify-center rounded-full bg-bh-tinta/70 text-white">
                       <Film size={13} aria-hidden="true" />
                       <span className="sr-only">Vídeo</span>
+                    </span>
+                  )}
+                  {approved && (
+                    <span className="flex items-center gap-1 rounded-full bg-bh-mata px-2 py-1 text-xs font-medium text-white">
+                      <CheckCircle2 size={12} aria-hidden="true" /> Aprovado
                     </span>
                   )}
                   {item.version > 1 && (

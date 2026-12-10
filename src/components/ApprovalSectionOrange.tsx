@@ -119,7 +119,7 @@ export default function ApprovalSectionOrange() {
   const [generatingCopy, setGeneratingCopy] = useState(false);
   // Tela de envio no centro: progresso real, depois sucesso ou erro em linguagem simples.
   const [sendState, setSendState] = useState<SendState | null>(null);
-  // Link único com todos os não aprovados (/aprovar/[token])
+  // Link único com os vídeos em aprovação, em ajuste e aprovados (/aprovar/[token])
   const [listLink, setListLink] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listCopied, setListCopied] = useState(false);
@@ -761,7 +761,7 @@ export default function ApprovalSectionOrange() {
             className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-border bg-white/80 px-4 text-xs font-semibold text-ink transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
           >
             {listLoading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ListChecks size={15} aria-hidden="true" />}
-            Link com todos os pendentes
+            Link com todos os vídeos
           </button>
         )}
         {team.can('criar_publicacoes') && <button
@@ -777,9 +777,9 @@ export default function ApprovalSectionOrange() {
       {listLink && (
         <div className="space-y-3 cartao rounded-panel p-4 sm:p-5">
           <div>
-            <h3 className="text-sm font-semibold text-ink">Link com todos os pendentes</h3>
+            <h3 className="text-sm font-semibold text-ink">Link com todos os vídeos</h3>
             <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-              O aprovador vê numa página só tudo o que ainda não foi aprovado e responde um por um. O link é sempre o mesmo e se atualiza sozinho.
+              O aprovador vê numa página só os vídeos em aprovação, os que pediu para revisar e os já aprovados, e responde um por um. O link é sempre o mesmo e se atualiza sozinho.
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -787,7 +787,7 @@ export default function ApprovalSectionOrange() {
               type="text"
               readOnly
               value={listLink}
-              aria-label="Link com todos os pendentes"
+              aria-label="Link com todos os vídeos"
               onFocus={(event) => event.target.select()}
               className="min-h-11 min-w-0 flex-1 rounded-control border border-border bg-canvas px-3 font-mono text-xs text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             />
@@ -795,7 +795,7 @@ export default function ApprovalSectionOrange() {
               <Copy size={13} aria-hidden="true" /> {listCopied ? 'Copiado!' : 'Copiar link'}
             </button>
             <a
-              href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`Olá! Aqui estão todos os conteúdos da Bahia Homes esperando aprovação: ${listLink}`)}`}
+              href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`Olá! Aqui estão os vídeos da Bahia Homes: em aprovação, em revisão e aprovados: ${listLink}`)}`}
               target="_blank"
               rel="noopener noreferrer"
               className="flex min-h-11 shrink-0 items-center justify-center rounded-full border border-border bg-white/80 px-4 text-xs font-semibold text-ink transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
