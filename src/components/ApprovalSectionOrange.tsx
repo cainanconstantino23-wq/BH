@@ -92,6 +92,8 @@ export default function ApprovalSectionOrange() {
   const [houseName, setHouseName] = useState('');
   const [houseNumber, setHouseNumber] = useState('');
   const [caption, setCaption] = useState('');
+  // observação do envio (vai para a V1; o aprovador vê no link)
+  const [observation, setObservation] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [mediaPreview, setMediaPreview] = useState<string | null>(null);
   // Mesmo bloco de mídia do "Programar Post": miniatura com X, prévia grande e recorte nas medidas do Instagram.
@@ -519,7 +521,7 @@ export default function ApprovalSectionOrange() {
       // 3. registra a publicação na fila
       setSendState({ phase: 'saving', kind });
       const token = Math.random().toString(36).substring(2) + Date.now().toString(36);
-      const { error: dbError } = await supabase.from('posts').insert([
+      const { data: created, error: dbError } = await supabase.from('posts').insert([
         {
           title: houseLabel(houseName, houseNumber),
           house_name: houseName.trim(),
@@ -538,8 +540,18 @@ export default function ApprovalSectionOrange() {
           day_index: (new Date(`${plannedDate}T12:00:00`).getDay() + 6) % 7,
           views_count: 0
         },
-      ]);
+      ]).select('id').single();
       if (dbError) throw dbError;
+
+      // a V1 é criada pelo gatilho do banco; a observação entra nela depois
+      let noteFailed = false;
+      if (observation.trim() && created) {
+        const { error: noteError } = await supabase.rpc('set_first_version_note', { p_post_id: Number(created.id), p_note: observation.trim() });
+        if (noteError) {
+          console.error('Falha ao gravar a observação:', noteError.message);
+          noteFailed = true;
+        }
+      }
 
       setIsModalOpen(false);
       setHouseName('');
@@ -547,10 +559,14 @@ export default function ApprovalSectionOrange() {
       setPlannedDate('');
       setPlannedHour(19);
       setCaption('');
+      setObservation('');
       setFile(null);
       setMediaPreview(null);
       setMediaDims(null);
       setSendState({ phase: 'done', kind });
+      if (noteFailed) {
+        setFeedbackMessage('O vídeo foi enviado, mas a observação não foi salva. Falta rodar a migração 20261210_observacao_v1.sql no Supabase.');
+      }
       await refreshPosts();
     } catch (error) {
       // detalhe técnico só no console; o usuário vê uma mensagem simples
@@ -1174,7 +1190,18 @@ export default function ApprovalSectionOrange() {
 
                 <div className="space-y-4">
                   <div>
-
+                    {(() => {
+                      const shown = selectedPost.versions.find((v) => v.version === (viewVersion ?? selectedPost.versions.at(-1)?.version));
+                      if (!shown?.note) return null;
+                      return (
+                        <>
+                          <h4 className="mb-1.5 text-[13px] font-semibold text-ink-muted">
+                            {shown.version === 1 ? 'Observação' : `O que mudou na V${shown.version}`}
+                          </h4>
+                          <p className="max-h-36 overflow-y-auto whitespace-pre-line rounded-control border border-border bg-canvas p-3 text-xs font-medium text-ink">{shown.note}</p>
+                        </>
+                      );
+                    })()}
                     {selectedPost.versions.length > 0 ? (
                       <div className="mt-4">
                         <ApprovalChat
@@ -1283,6 +1310,17 @@ export default function ApprovalSectionOrange() {
               </fieldset>
 
               <div className="space-y-3 cartao rounded-panel p-4">
+                <label className="block space-y-1.5">
+                  <span className="block text-xs font-semibold text-ink">Observação para o aprovador <span className="font-normal text-ink-muted">(opcional)</span></span>
+                  <textarea
+                    value={observation}
+                    onChange={(e) => setObservation(e.target.value)}
+                    rows={3}
+                    maxLength={1000}
+                    placeholder="Ex: versão sem música ainda; a cor final entra na próxima."
+                    className="min-h-20 w-full resize-y rounded-control border border-border bg-canvas p-3 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  />
+                </label>
 
                 {/* Miniatura: clicar abre em tamanho grande; o X remove para escolher outra */}
                 {file && mediaPreview && (

@@ -294,7 +294,9 @@ export function ClientApprovalView({ post, onRespond, onMessage, backHref }: Cli
 
           {viewed?.note && (
             <section className="mt-8 border-t border-bh-linha pt-6">
-              <h2 className="text-[0.95rem] font-medium text-bh-tinta">O que mudou na versão {viewed.version}</h2>
+              <h2 className="text-[0.95rem] font-medium text-bh-tinta">
+                {viewed.version === 1 ? 'Observação' : `O que mudou na versão ${viewed.version}`}
+              </h2>
               <p className="mt-3 max-w-[62ch] whitespace-pre-line text-base leading-[1.65] text-bh-tinta">{viewed.note}</p>
             </section>
           )}
