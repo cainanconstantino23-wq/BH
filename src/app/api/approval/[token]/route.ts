@@ -161,6 +161,10 @@ export async function GET(request: Request, { params }: RouteParams) {
     // quem abriu (migração 20261217b); sem a tabela, o link continua funcionando
     const { error: whoError } = await supabase.rpc('record_approval_view', { p_post_id: row.id, p_user_id: viewer.id, p_name: viewer.name });
     if (whoError) console.warn('Não foi possível registrar quem visualizou:', whoError.message);
+  } else {
+    // página aberta avisando que continua aberta ("vendo agora" no painel)
+    const { error: touchError } = await supabase.rpc('touch_approval_view', { p_post_id: row.id, p_user_id: viewer.id, p_leave: false });
+    if (touchError) console.warn('Não foi possível marcar "vendo agora":', touchError.message);
   }
 
   const [versions, messages] = await Promise.all([loadVersions(supabase, row.id), loadMessages(supabase, row.id)]);
@@ -178,6 +182,16 @@ export async function POST(request: Request, { params }: RouteParams) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: 'invalid_body' }, { status: 400, headers: noStore });
+  }
+
+  // Página fechada: sai do "vendo agora" (navigator.sendBeacon ao sair)
+  if ((body as { leave?: unknown })?.leave === true) {
+    const found = await findPost(token);
+    if (found.row) {
+      const { error: leaveError } = await found.supabase.rpc('touch_approval_view', { p_post_id: found.row.id, p_user_id: viewer.id, p_leave: true });
+      if (leaveError) console.warn('Não foi possível tirar do "vendo agora":', leaveError.message);
+    }
+    return new NextResponse(null, { status: 204, headers: noStore });
   }
 
   // Mensagem de quem está logado no link (não muda o status); todos que entram no link veem

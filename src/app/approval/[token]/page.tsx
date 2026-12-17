@@ -2,7 +2,6 @@
 
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
 import { useParams, useSearchParams } from 'next/navigation';
 import { LoaderCircle } from 'lucide-react';
 import {
@@ -12,12 +11,6 @@ import {
 } from '@/components/approval/ClientApprovalView';
 import { ApprovalLogin, ApprovalViewerBar } from '@/components/approval/ApprovalLogin';
 
-// Usado só para a presença em tempo real (canal Realtime); os dados do post
-// vêm de /api/approval/[token], que roda no servidor.
-const supabasePublic = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
-);
 
 type LoadState = { status: 'loading' } | { status: 'login' } | { status: 'missing' } | { status: 'ready'; post: ClientApprovalPost };
 
@@ -66,36 +59,36 @@ export default function ClientApprovalPage() {
 
   const isReady = state.status === 'ready';
 
-  // Registra presença em tempo real quando o cliente está com a página aberta
+  // Página aberta: busca mensagens novas a cada 20 s (sem contar acesso). Cada busca também avisa o
+  // servidor que a página continua aberta ("vendo agora" no painel, só com login); ao sair, avisa que saiu.
   useEffect(() => {
     if (!token || !isReady) return;
-
-    const channel = supabasePublic.channel(`approval_${token}`);
-    channel.subscribe(async (status) => {
-      if (status === 'SUBSCRIBED') {
-        await channel.track({ online_at: new Date().toISOString(), name: viewer });
-      }
-    });
-
-    return () => {
-      void supabasePublic.removeChannel(channel);
-    };
-  }, [token, isReady, viewer]);
-
-  // Página aberta: busca mensagens novas da equipe a cada 20 s (sem contar acesso)
-  useEffect(() => {
-    if (!token || !isReady) return;
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      fetch(`/api/approval/${encodeURIComponent(token)}?atualizar=1`, { cache: 'no-store' })
+    const url = `/api/approval/${encodeURIComponent(token)}`;
+    const refresh = () => {
+      fetch(`${url}?atualizar=1`, { cache: 'no-store' })
         .then(async (response) => {
+          if (response.status === 401) return setState({ status: 'login' });
           if (!response.ok) return;
           const { post } = (await response.json()) as { post: ClientApprovalPost };
           setState((prev) => (prev.status === 'ready' ? { status: 'ready', post } : prev));
         })
         .catch(() => {});
+    };
+    const leave = () => {
+      navigator.sendBeacon?.(url, new Blob([JSON.stringify({ leave: true })], { type: 'application/json' }));
+    };
+    const onVisibility = () => (document.hidden ? leave() : refresh());
+    const timer = window.setInterval(() => {
+      if (!document.hidden) refresh();
     }, 20000);
-    return () => window.clearInterval(timer);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
   }, [token, isReady]);
 
   const handleMessage = async (message: string) => {

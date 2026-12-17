@@ -37,10 +37,19 @@ interface ApprovalVersion {
 
 /** Quem abriu o vídeo no link de aprovação (login por pessoa). */
 interface ApprovalViewer {
+  user_id: string;
   name: string;
+  /** Último sinal da página aberta (vazio = fechou). */
+  last_seen_at: string;
   first_viewed_at: string;
   last_viewed_at: string;
   view_count: number;
+}
+
+/** Sinal da página do link a cada 20 s: quem deu sinal no último minuto está "vendo agora". */
+const ONLINE_WINDOW_MS = 60_000;
+function onlineNames(viewers: ApprovalViewer[], now: number) {
+  return viewers.filter((v) => v.last_seen_at && now - Date.parse(v.last_seen_at) < ONLINE_WINDOW_MS).map((v) => v.name);
 }
 
 interface ApprovalPost {
@@ -96,8 +105,12 @@ export default function ApprovalSectionOrange() {
   const [selectedPost, setSelectedPost] = useState<ApprovalPost | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedEdicao, setCopiedEdicao] = useState<string | null>(null);
-  const [activeViewers, setActiveViewers] = useState<number>(0);
-  const [activeNames, setActiveNames] = useState<string[]>([]);
+  // relógio para o "vendo agora" expirar sozinho (sinal da página a cada 20 s)
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 10000);
+    return () => window.clearInterval(timer);
+  }, []);
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [houseName, setHouseName] = useState('');
@@ -226,7 +239,7 @@ export default function ApprovalSectionOrange() {
     // Quem abriu cada vídeo no link (migração 20261217b). Sem a tabela, fica sem "Visto por".
     const { data: viewData, error: viewError } = await supabase
       .from('approval_views')
-      .select('post_id, viewer_name, first_viewed_at, last_viewed_at, view_count')
+      .select('post_id, approval_user_id, viewer_name, first_viewed_at, last_viewed_at, last_seen_at, view_count')
       .order('last_viewed_at', { ascending: false });
     if (viewError) console.warn('Não foi possível carregar quem visualizou:', viewError.message);
     const viewersByPost = new Map<string, ApprovalViewer[]>();
@@ -234,7 +247,9 @@ export default function ApprovalSectionOrange() {
       const key = String(raw.post_id);
       const list = viewersByPost.get(key) ?? [];
       list.push({
+        user_id: String(raw.approval_user_id ?? ''),
         name: typeof raw.viewer_name === 'string' && raw.viewer_name ? raw.viewer_name : 'Sem nome',
+        last_seen_at: typeof raw.last_seen_at === 'string' ? raw.last_seen_at : '',
         first_viewed_at: typeof raw.first_viewed_at === 'string' ? raw.first_viewed_at : '',
         last_viewed_at: typeof raw.last_viewed_at === 'string' ? raw.last_viewed_at : '',
         view_count: typeof raw.view_count === 'number' ? raw.view_count : 1,
@@ -310,29 +325,9 @@ export default function ApprovalSectionOrange() {
     };
   }, [fetchPosts]);
 
-  // Monitor de Presença em Tempo Real + Atualização Instantânea de Views no Painel
+  // Atualização em tempo real: acessos, conversa e quem está vendo (approval_views, gravado pelo servidor só com login)
   useEffect(() => {
-    if (!selectedPost?.approval_token) {
-      setActiveViewers(0);
-      setActiveNames([]);
-      return;
-    }
-
-    const cleanToken = selectedPost.approval_token.replace(/[()]/g, '').trim();
-    
-    // 1. Escuta quem está com a página aberta em tempo real (Presence)
-    const presenceChannel = supabase.channel(`approval_${cleanToken}`);
-    presenceChannel
-      .on('presence', { event: 'sync' }, () => {
-        const state = presenceChannel.presenceState();
-        setActiveViewers(Object.keys(state).length);
-        const names = Object.values(state)
-          .flat()
-          .map((meta) => (meta as { name?: unknown }).name)
-          .filter((name): name is string => typeof name === 'string' && name.length > 0);
-        setActiveNames([...new Set(names)]);
-      })
-      .subscribe();
+    if (!selectedPost?.approval_token) return;
 
     // 2. Escuta alterações no Supabase para atualizar a contagem de acessos sem dar F5
     const dbChannel = supabase
@@ -364,15 +359,28 @@ export default function ApprovalSectionOrange() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'post_messages', filter: `post_id=eq.${selectedPost.id}` }, () => {
         void refreshPostsRef.current();
       })
-      // alguém abriu o vídeo no link: atualiza "Visto por"
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'approval_views', filter: `post_id=eq.${selectedPost.id}` }, () => {
-        void refreshPostsRef.current();
+      // alguém abriu o vídeo no link ou a página dele deu sinal: atualiza "Visto" e "vendo agora" sem recarregar tudo
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'approval_views', filter: `post_id=eq.${selectedPost.id}` }, (payload) => {
+        const row = payload.new as Record<string, unknown> | undefined;
+        if (!row || !row.approval_user_id) return;
+        const text = (value: unknown) => (typeof value === 'string' ? value : '');
+        const next: ApprovalViewer = {
+          user_id: String(row.approval_user_id),
+          name: text(row.viewer_name) || 'Sem nome',
+          last_seen_at: text(row.last_seen_at),
+          first_viewed_at: text(row.first_viewed_at),
+          last_viewed_at: text(row.last_viewed_at),
+          view_count: typeof row.view_count === 'number' ? row.view_count : 1,
+        };
+        const merge = (list: ApprovalViewer[]) =>
+          [next, ...list.filter((v) => v.user_id !== next.user_id)].sort((a, b) => b.last_viewed_at.localeCompare(a.last_viewed_at));
+        setSelectedPost((prev) => (prev && prev.id === selectedPost.id ? { ...prev, viewers: merge(prev.viewers) } : prev));
+        setPosts((prev) => prev.map((p) => (p.id === selectedPost.id ? { ...p, viewers: merge(p.viewers) } : p)));
       })
       .subscribe();
 
     return () => {
       supabase.removeChannel(chatChannel);
-      supabase.removeChannel(presenceChannel);
       supabase.removeChannel(dbChannel);
     };
   }, [selectedPost?.id, selectedPost?.approval_token]);
@@ -976,17 +984,16 @@ export default function ApprovalSectionOrange() {
                     })()}
 
                     {/* Badge Realtime: Cliente Online */}
-                    {activeViewers > 0 && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 animate-pulse">
-                        <span className="h-2 w-2 rounded-full bg-emerald-500"></span>
-                        {(() => {
-                          // páginas abertas antes do login por pessoa não mandam o nome
-                          const unnamed = Math.max(0, activeViewers - activeNames.length);
-                          if (activeNames.length === 0) return `${activeViewers} ${activeViewers === 1 ? 'pessoa' : 'pessoas'} vendo agora (sem nome)`;
-                          return `${activeNames.join(', ')}${unnamed ? ` e mais ${unnamed}` : ''} vendo agora`;
-                        })()}
-                      </span>
-                    )}
+                    {(() => {
+                      const online = onlineNames(selectedPost.viewers, nowMs);
+                      if (online.length === 0) return null;
+                      return (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none"></span>
+                          {online.join(', ')} vendo agora
+                        </span>
+                      );
+                    })()}
 
                     {/* Contador de Visualizações Totais */}
                     <span className="inline-flex items-center gap-1 rounded-full border border-border bg-canvas px-2.5 py-0.5 text-[10px] font-medium text-ink-muted">
@@ -1249,7 +1256,7 @@ export default function ApprovalSectionOrange() {
                       );
                     })()}
                     <div className="mt-4">
-                      <ApprovalViewers viewers={selectedPost.viewers} online={activeNames} />
+                      <ApprovalViewers viewers={selectedPost.viewers} online={onlineNames(selectedPost.viewers, nowMs)} />
                     </div>
                     {selectedPost.versions.length > 0 ? (
                       <div className="mt-4">
