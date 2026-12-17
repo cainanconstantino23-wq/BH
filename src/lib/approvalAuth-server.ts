@@ -74,3 +74,24 @@ export async function logoutApprovalUser() {
   }
   store.delete(APPROVAL_COOKIE);
 }
+
+/**
+ * A própria pessoa troca a senha (confere a atual). Sessões em outros aparelhos são encerradas;
+ * a deste aparelho continua. Devolve 'ok', 'wrong_password' ou lança erro.
+ */
+export async function changeApprovalPassword(user: ApprovalUser, current: string, next: string): Promise<'ok' | 'wrong_password'> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc('approval_user_change_password', { p_id: user.id, p_old: current, p_new: next });
+  if (error) throw new Error(error.message);
+  if (data !== true) return 'wrong_password';
+  const token = (await cookies()).get(APPROVAL_COOKIE)?.value;
+  if (token) {
+    const { error: cleanError } = await admin
+      .from('approval_sessions')
+      .delete()
+      .eq('user_id', user.id)
+      .neq('token_hash', hashToken(token));
+    if (cleanError) console.warn('Não foi possível encerrar as outras sessões:', cleanError.message);
+  }
+  return 'ok';
+}

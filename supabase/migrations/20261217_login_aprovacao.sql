@@ -77,3 +77,20 @@ begin
   end if;
   return null;
 end $$;
+
+-- Troca de senha pela própria pessoa no link (confere a senha atual). Devolve true se trocou.
+create or replace function public.approval_user_change_password(p_id uuid, p_old text, p_new text)
+returns boolean language plpgsql security definer set search_path = public, extensions
+as $$
+begin
+  if char_length(coalesce(p_new, '')) < 6 then
+    raise exception 'senha curta demais';
+  end if;
+  update public.approval_users u
+     set password_hash = extensions.crypt(p_new, extensions.gen_salt('bf', 10))
+   where u.id = p_id and u.active and u.password_hash = extensions.crypt(p_old, u.password_hash);
+  return found;
+end $$;
+
+revoke all on function public.approval_user_change_password(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.approval_user_change_password(uuid, text, text) to service_role;
