@@ -8,6 +8,7 @@ import { uploadMedia } from '@/lib/uploadImage';
 import { MediaPreview } from '@/components/MediaPreview';
 import { GROUP_TONE, StagePathBars, StageTimeline, STAGE_TONE } from '@/components/approval/VideoStages';
 import { ApprovalChat } from '@/components/approval/ApprovalChat';
+import { ApprovalViewers } from '@/components/approval/ApprovalViewers';
 import { GROUPS, STAGES, edicaoCopyText, groupOf, stageOf, stagePath, type ApprovalGroup, type ChatMessage, type PastResponse } from '@/lib/videoApproval';
 import { useTeam } from '@/lib/team';
 import { useDismiss } from '@/lib/useDismiss';
@@ -34,6 +35,14 @@ interface ApprovalVersion {
   history: PastResponse[];
 }
 
+/** Quem abriu o vídeo no link de aprovação (login por pessoa). */
+interface ApprovalViewer {
+  name: string;
+  first_viewed_at: string;
+  last_viewed_at: string;
+  view_count: number;
+}
+
 interface ApprovalPost {
   id: string | number;
   house_name: string;
@@ -41,6 +50,7 @@ interface ApprovalPost {
   house_label: string;
   versions: ApprovalVersion[];
   messages: ChatMessage[];
+  viewers: ApprovalViewer[];
   caption: string;
   media_url: string;
   media_type: 'image' | 'video';
@@ -87,6 +97,7 @@ export default function ApprovalSectionOrange() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedEdicao, setCopiedEdicao] = useState<string | null>(null);
   const [activeViewers, setActiveViewers] = useState<number>(0);
+  const [activeNames, setActiveNames] = useState<string[]>([]);
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [houseName, setHouseName] = useState('');
@@ -212,6 +223,25 @@ export default function ApprovalSectionOrange() {
       messagesByPost.set(key, list);
     }
 
+    // Quem abriu cada vídeo no link (migração 20261217b). Sem a tabela, fica sem "Visto por".
+    const { data: viewData, error: viewError } = await supabase
+      .from('approval_views')
+      .select('post_id, viewer_name, first_viewed_at, last_viewed_at, view_count')
+      .order('last_viewed_at', { ascending: false });
+    if (viewError) console.warn('Não foi possível carregar quem visualizou:', viewError.message);
+    const viewersByPost = new Map<string, ApprovalViewer[]>();
+    for (const raw of (viewData ?? []) as Record<string, unknown>[]) {
+      const key = String(raw.post_id);
+      const list = viewersByPost.get(key) ?? [];
+      list.push({
+        name: typeof raw.viewer_name === 'string' && raw.viewer_name ? raw.viewer_name : 'Sem nome',
+        first_viewed_at: typeof raw.first_viewed_at === 'string' ? raw.first_viewed_at : '',
+        last_viewed_at: typeof raw.last_viewed_at === 'string' ? raw.last_viewed_at : '',
+        view_count: typeof raw.view_count === 'number' ? raw.view_count : 1,
+      });
+      viewersByPost.set(key, list);
+    }
+
     // Aprovação vídeos lista só vídeos; fotos e carrosséis ficam na Aprovação fotos.
     const rows = ((data ?? []) as Record<string, unknown>[]).filter((item) => {
       const text = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -238,6 +268,7 @@ export default function ApprovalSectionOrange() {
         house_label: houseLabel(houseNameValue, houseNumberValue) || 'Casa',
         versions: versionsByPost.get(String(id)) ?? [],
         messages: messagesByPost.get(String(id)) ?? [],
+        viewers: viewersByPost.get(String(id)) ?? [],
         approval_status: stringValue(item.approval_status) || 'pending',
         approval_token: stringValue(item.approval_token) || String(id),
         views_count: typeof item.views_count === 'number' ? item.views_count : 0,
@@ -283,6 +314,7 @@ export default function ApprovalSectionOrange() {
   useEffect(() => {
     if (!selectedPost?.approval_token) {
       setActiveViewers(0);
+      setActiveNames([]);
       return;
     }
 
@@ -294,6 +326,11 @@ export default function ApprovalSectionOrange() {
       .on('presence', { event: 'sync' }, () => {
         const state = presenceChannel.presenceState();
         setActiveViewers(Object.keys(state).length);
+        const names = Object.values(state)
+          .flat()
+          .map((meta) => (meta as { name?: unknown }).name)
+          .filter((name): name is string => typeof name === 'string' && name.length > 0);
+        setActiveNames([...new Set(names)]);
       })
       .subscribe();
 
@@ -325,6 +362,10 @@ export default function ApprovalSectionOrange() {
     const chatChannel = supabase
       .channel(`chat_${selectedPost.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'post_messages', filter: `post_id=eq.${selectedPost.id}` }, () => {
+        void refreshPostsRef.current();
+      })
+      // alguém abriu o vídeo no link: atualiza "Visto por"
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'approval_views', filter: `post_id=eq.${selectedPost.id}` }, () => {
         void refreshPostsRef.current();
       })
       .subscribe();
@@ -938,7 +979,7 @@ export default function ApprovalSectionOrange() {
                     {activeViewers > 0 && (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 animate-pulse">
                         <span className="h-2 w-2 rounded-full bg-emerald-500"></span>
-                        {activeViewers} visualizando agora
+                        {activeNames.length > 0 ? `${activeNames.join(', ')} vendo agora` : `${activeViewers} visualizando agora`}
                       </span>
                     )}
 
@@ -1202,6 +1243,9 @@ export default function ApprovalSectionOrange() {
                         </>
                       );
                     })()}
+                    <div className="mt-4">
+                      <ApprovalViewers viewers={selectedPost.viewers} online={activeNames} />
+                    </div>
                     {selectedPost.versions.length > 0 ? (
                       <div className="mt-4">
                         <ApprovalChat

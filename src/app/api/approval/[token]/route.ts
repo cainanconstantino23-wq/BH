@@ -158,6 +158,9 @@ export async function GET(request: Request, { params }: RouteParams) {
     const views = (typeof row.views_count === 'number' ? row.views_count : 0) + 1;
     const { error: viewError } = await supabase.from('posts').update({ views_count: views }).eq('id', row.id);
     if (viewError) console.warn('Não foi possível registrar a visualização:', viewError.message);
+    // quem abriu (migração 20261217b); sem a tabela, o link continua funcionando
+    const { error: whoError } = await supabase.rpc('record_approval_view', { p_post_id: row.id, p_user_id: viewer.id, p_name: viewer.name });
+    if (whoError) console.warn('Não foi possível registrar quem visualizou:', whoError.message);
   }
 
   const [versions, messages] = await Promise.all([loadVersions(supabase, row.id), loadMessages(supabase, row.id)]);

@@ -73,14 +73,14 @@ export default function ClientApprovalPage() {
     const channel = supabasePublic.channel(`approval_${token}`);
     channel.subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
-        await channel.track({ online_at: new Date().toISOString() });
+        await channel.track({ online_at: new Date().toISOString(), name: viewer });
       }
     });
 
     return () => {
       void supabasePublic.removeChannel(channel);
     };
-  }, [token, isReady]);
+  }, [token, isReady, viewer]);
 
   // Página aberta: busca mensagens novas da equipe a cada 20 s (sem contar acesso)
   useEffect(() => {
