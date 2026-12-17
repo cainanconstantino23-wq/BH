@@ -21,12 +21,16 @@ export interface ClientApprovalVersion {
   respondedAt?: string;
   /** A decisão foi marcada pela equipe no painel, não pela aprovadora. */
   decidedByTeam?: boolean;
+  /** Nome de quem respondeu pelo link (ex.: Renata). */
+  respondedBy?: string;
 }
 
 export interface ClientApprovalMessage {
   id: number;
   from: 'equipe' | 'aprovadora';
   author: string;
+  /** Escrita por quem está logado agora. */
+  mine?: boolean;
   text: string;
   at: string;
 }
@@ -313,6 +317,7 @@ export function ClientApprovalView({ post, onRespond, onMessage, backHref }: Cli
                   status={post.approvalStatus as ApprovalDecision}
                   feedback={post.clientFeedback}
                   byTeam={versions.find((v) => v.version === currentVersion)?.decidedByTeam ?? false}
+                  by={versions.find((v) => v.version === currentVersion)?.respondedBy}
                 />
                 {backHref && (
                   <Link
@@ -440,7 +445,7 @@ const TEAM_TITLE: Record<ApprovalDecision, string> = {
   rejected: 'A equipe marcou como reprovado',
 };
 
-function AnsweredState({ status, feedback, byTeam }: { status: ApprovalDecision; feedback?: string; byTeam: boolean }) {
+function AnsweredState({ status, feedback, byTeam, by }: { status: ApprovalDecision; feedback?: string; byTeam: boolean; by?: string }) {
   const option = decisions[status] ?? decisions.approved;
   const Icon = option.icon;
 
@@ -456,7 +461,11 @@ function AnsweredState({ status, feedback, byTeam }: { status: ApprovalDecision;
         <h2 className="text-[1.75rem] font-light leading-tight text-bh-tinta">{byTeam ? TEAM_TITLE[status] ?? option.doneTitle : option.doneTitle}</h2>
       </div>
       <p className="mt-3 text-base text-bh-tinta-suave">
-        {byTeam ? 'A equipe Bahia Homes atualizou o status deste conteúdo. Se quiser, escreva na conversa abaixo.' : 'Sua resposta foi registrada e a equipe Bahia Homes já pode vê-la.'}
+        {byTeam
+          ? 'A equipe Bahia Homes atualizou o status deste conteúdo. Se quiser, escreva na conversa abaixo.'
+          : by
+            ? `Resposta de ${by}. Todos que entram no link veem; se quiser, comente na conversa abaixo.`
+            : 'Sua resposta foi registrada e a equipe Bahia Homes já pode vê-la.'}
       </p>
       {feedback && !byTeam && (
         <blockquote className="mt-5 border-l-2 border-bh-linha pl-4 text-base leading-[1.65] text-bh-tinta">
@@ -542,13 +551,14 @@ function Conversation({ messages, onSend }: { messages: ClientApprovalMessage[];
 
   return (
     <section className="mt-10 border-t border-bh-linha pt-6" aria-label="Conversa com a equipe">
-      <h2 className="text-[1.375rem] font-normal text-bh-tinta">Conversa com a equipe</h2>
+      <h2 className="text-[1.375rem] font-normal text-bh-tinta">Comentários</h2>
+      <p className="mt-1 text-[0.95rem] text-bh-tinta-suave">Todos que entram no link veem os comentários, com o nome de quem escreveu.</p>
       {messages.length === 0 ? (
-        <p className="mt-2 text-[0.95rem] text-bh-tinta-suave">Nenhuma mensagem ainda. Escreva se quiser falar com a equipe.</p>
+        <p className="mt-2 text-[0.95rem] text-bh-tinta-suave">Nenhum comentário ainda.</p>
       ) : (
         <ol className="mt-4 space-y-3" aria-live="polite">
           {messages.map((m) => {
-            const mine = m.from === 'aprovadora';
+            const mine = Boolean(m.mine);
             return (
               <li key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                 <div className="max-w-[85%]">
@@ -571,7 +581,7 @@ function Conversation({ messages, onSend }: { messages: ClientApprovalMessage[];
       )}
       <form onSubmit={send} className="mt-5">
         <label htmlFor={fieldId} className="block text-[0.95rem] font-medium text-bh-tinta">
-          Escrever para a equipe
+          Escrever um comentário
         </label>
         <textarea
           id={fieldId}
@@ -589,7 +599,7 @@ function Conversation({ messages, onSend }: { messages: ClientApprovalMessage[];
           className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-bh-tinta/85 px-5 text-base font-medium text-white transition-colors duration-150 ease-out hover:bg-bh-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bh-mata disabled:opacity-50"
         >
           {sending && <LoaderCircle aria-hidden="true" size={18} className="animate-spin motion-reduce:animate-none" />}
-          {sending ? 'Enviando…' : 'Enviar mensagem'}
+          {sending ? 'Enviando…' : 'Enviar comentário'}
         </button>
       </form>
     </section>

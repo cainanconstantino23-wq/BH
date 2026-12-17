@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Loader2, Send, Trash2, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { STAGE_TONE } from '@/components/approval/VideoStages';
-import { chatItems, type ApprovalStage, type ChatMessage, type TimelineVersion } from '@/lib/videoApproval';
+import { approverName, chatItems, type ApprovalStage, type ChatMessage, type TimelineVersion } from '@/lib/videoApproval';
 
 // Conversa de um vídeo na Aprovação vídeos: envios, decisões e mensagens num só lugar.
 // A equipe escreve (a Thereza lê na hora no link) e, no mesmo envio, pode mudar o status.
@@ -85,7 +85,7 @@ export function ApprovalChat({ postId, status, versions, messages, currentVersio
       }
       setText('');
       const label = STATUS_OPTIONS.find((o) => o.value === nextStatus)?.label;
-      await onChanged(changing ? `Status mudado para ${label}.${body ? ' Mensagem enviada.' : ''}` : 'Mensagem enviada. A Thereza já vê no link.');
+      await onChanged(changing ? `Status mudado para ${label}.${body ? ' Mensagem enviada.' : ''}` : 'Mensagem enviada. Quem entra no link de aprovação já vê.');
     } catch (err) {
       const message = err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err);
       setError(/post_messages/.test(message) ? 'O chat ainda não está ativo: falta rodar a migração 20261126c_chat_aprovacao.sql.' : `Não foi possível enviar: ${message}`);
@@ -122,7 +122,7 @@ export function ApprovalChat({ postId, status, versions, messages, currentVersio
                 <li key={`m-${m.id}`} className={`group flex ${team ? 'justify-end' : 'justify-start'}`}>
                   <div className="max-w-[85%]">
                     <p className={`mb-0.5 text-[11px] text-ink-muted ${team ? 'text-right' : ''}`}>
-                      {team ? m.author_label || 'Equipe' : 'Thereza'} · {when(m.created_at)}
+                      {team ? m.author_label || 'Equipe' : approverName(m.author_label)} · {when(m.created_at)}
                     </p>
                     <div className="flex items-start gap-1">
                       {mine && (
@@ -157,10 +157,10 @@ export function ApprovalChat({ postId, status, versions, messages, currentVersio
               return (
                 <li key={`d-${index}`} className="flex justify-start">
                   <div className="max-w-[85%]">
-                    <p className="mb-0.5 text-[11px] text-ink-muted">Thereza · {when(item.at)}</p>
+                    <p className="mb-0.5 text-[11px] text-ink-muted">{approverName(item.by)} · {when(item.at)}</p>
                     <div className={`rounded-2xl rounded-tl-md px-3 py-2 text-[13px] text-ink ${tone.soft}`}>
                       <p className={`flex items-center gap-1.5 font-semibold ${tone.text}`}>
-                        <Icon size={13} strokeWidth={2.6} aria-hidden="true" /> Thereza {DECISION_TEXT[item.stage]}
+                        <Icon size={13} strokeWidth={2.6} aria-hidden="true" /> {approverName(item.by)} {DECISION_TEXT[item.stage]}
                       </p>
                       {item.text && <p className="mt-1 whitespace-pre-line leading-snug">{item.text}</p>}
                     </div>
@@ -172,7 +172,7 @@ export function ApprovalChat({ postId, status, versions, messages, currentVersio
               return (
                 <li key="esperando" className="flex items-center justify-center gap-2 text-[11.5px] text-ink-muted">
                   <span aria-hidden="true" className="h-3.5 w-3.5 rounded-full border-[1.5px] border-dashed border-ink-muted/60" />
-                  Aguardando a resposta da Thereza
+                  Aguardando resposta no link de aprovação
                 </li>
               );
             }
@@ -259,8 +259,8 @@ export function ApprovalChat({ postId, status, versions, messages, currentVersio
                 onKeyDown={onKeyDown}
                 rows={2}
                 maxLength={2000}
-                aria-label="Mensagem para a Thereza"
-                placeholder="Escreva para a Thereza (ela vê no link de aprovação)"
+                aria-label="Mensagem no link de aprovação"
+                placeholder="Escreva no link de aprovação (Renata, Thereza, Laura… veem)"
                 className="min-h-11 flex-1 resize-y rounded-control border border-border bg-surface p-2.5 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               />
               <button

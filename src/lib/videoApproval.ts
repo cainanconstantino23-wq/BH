@@ -111,8 +111,26 @@ export function timelineEvents(versions: TimelineVersion[]): TimelineEvent[] {
   return events;
 }
 
-/** Rótulo gravado pelo banco quando a resposta veio do link (sem login). */
+/** Rótulo gravado pelo banco quando a resposta veio do link (antes do login por pessoa). */
 export const LINK_RESPONDER = 'Aprovador pelo link';
+
+const LINK_SUFFIX = ' (link de aprovação)';
+
+/** Rótulo de quem respondeu ou escreveu pelo link com login: "Renata (link de aprovação)". */
+export function approverLabel(name: string): string {
+  return `${name.trim()}${LINK_SUFFIX}`;
+}
+
+/** A resposta/mensagem veio do link de aprovação (sem rótulo, rótulo antigo ou com nome). */
+export function isLinkLabel(label: string | null | undefined): boolean {
+  return !label || label === LINK_RESPONDER || label.endsWith(LINK_SUFFIX);
+}
+
+/** Nome para mostrar de quem usou o link; respostas antigas, sem nome, eram da Thereza. */
+export function approverName(label: string | null | undefined): string {
+  if (!label || label === LINK_RESPONDER) return 'Thereza';
+  return label.endsWith(LINK_SUFFIX) ? label.slice(0, -LINK_SUFFIX.length) || 'Thereza' : label;
+}
 
 export interface ChatMessage {
   id: number;
@@ -138,7 +156,7 @@ export function chatItems(versions: TimelineVersion[], messages: ChatMessage[]):
   for (const event of timelineEvents(versions)) {
     if (event.kind === 'esperando') waiting = { kind: 'esperando', stage: event.stage };
     else if (event.kind === 'resposta')
-      timed.push({ kind: 'decisao', stage: event.stage, version: event.version, at: event.at, by: event.by, text: event.text, fromLink: !event.by || event.by === LINK_RESPONDER });
+      timed.push({ kind: 'decisao', stage: event.stage, version: event.version, at: event.at, by: event.by, text: event.text, fromLink: isLinkLabel(event.by) });
     else if (event.kind === 'reaberto') timed.push({ kind: 'reaberto', stage: event.stage, version: event.version, at: event.at, by: event.by });
     else timed.push({ kind: 'enviado', stage: event.stage, version: event.version, at: event.at, by: event.by, text: event.text });
   }

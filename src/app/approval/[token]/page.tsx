@@ -10,6 +10,7 @@ import {
   type ApprovalDecision,
   type ClientApprovalPost,
 } from '@/components/approval/ClientApprovalView';
+import { ApprovalLogin, ApprovalViewerBar } from '@/components/approval/ApprovalLogin';
 
 // Usado só para a presença em tempo real (canal Realtime); os dados do post
 // vêm de /api/approval/[token], que roda no servidor.
@@ -18,7 +19,7 @@ const supabasePublic = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
 );
 
-type LoadState = { status: 'loading' } | { status: 'missing' } | { status: 'ready'; post: ClientApprovalPost };
+type LoadState = { status: 'loading' } | { status: 'login' } | { status: 'missing' } | { status: 'ready'; post: ClientApprovalPost };
 
 const responseErrors: Record<string, string> = {
   already_answered: 'Este conteúdo já foi respondido.',
@@ -26,6 +27,7 @@ const responseErrors: Record<string, string> = {
   feedback_required: 'Descreva o que precisa mudar.',
   feedback_too_long: 'O comentário passou de 2.000 caracteres.',
   not_found: 'Este link não está mais disponível.',
+  login_required: 'Sua sessão terminou. Entre de novo.',
 };
 
 export default function ClientApprovalPage() {
@@ -35,6 +37,9 @@ export default function ClientApprovalPage() {
   const token = rawToken ? decodeURIComponent(rawToken).replace(/[()]/g, '').trim() : '';
 
   const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const [viewer, setViewer] = useState('');
+  // muda depois do login/saída para carregar de novo
+  const [session, setSession] = useState(0);
   // Aberto pela lista (/aprovar/[token]): mostra o botão de voltar.
   const list = useSearchParams()?.get('lista') ?? '';
   const backHref = /^[A-Za-z0-9_-]{16,128}$/.test(list) ? `/aprovar/${list}` : undefined;
@@ -44,8 +49,10 @@ export default function ClientApprovalPage() {
 
     fetch(`/api/approval/${encodeURIComponent(token)}`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
+        if (response.status === 401) return setState({ status: 'login' });
         if (!response.ok) return setState({ status: 'missing' });
-        const { post } = (await response.json()) as { post: ClientApprovalPost };
+        const { post, viewer: who } = (await response.json()) as { post: ClientApprovalPost; viewer?: { name: string } };
+        setViewer(who?.name ?? '');
         setState({ status: 'ready', post });
       })
       .catch((error: unknown) => {
@@ -55,7 +62,7 @@ export default function ClientApprovalPage() {
       });
 
     return () => controller.abort();
-  }, [token]);
+  }, [token, session]);
 
   const isReady = state.status === 'ready';
 
@@ -102,6 +109,7 @@ export default function ClientApprovalPage() {
       setState({ status: 'ready', post: result.post });
       return;
     }
+    if (response.status === 401) setState({ status: 'login' });
     throw new Error(responseErrors[result.error ?? ''] ?? `erro ${response.status}`);
   };
 
@@ -117,6 +125,7 @@ export default function ClientApprovalPage() {
       setState({ status: 'ready', post: result.post });
       if (response.ok) return;
     }
+    if (response.status === 401) setState({ status: 'login' });
     throw new Error(responseErrors[result.error ?? ''] ?? `erro ${response.status}`);
   };
 
@@ -131,6 +140,17 @@ export default function ClientApprovalPage() {
     );
   }
 
+  if (state.status === 'login') {
+    return (
+      <ApprovalLogin
+        onLoggedIn={() => {
+          setState({ status: 'loading' });
+          setSession((n) => n + 1);
+        }}
+      />
+    );
+  }
+
   if (state.status === 'missing') {
     return (
       <StatusScreen>
@@ -142,7 +162,12 @@ export default function ClientApprovalPage() {
     );
   }
 
-  return <ClientApprovalView key={state.post.currentVersion ?? 1} post={state.post} onRespond={handleRespond} onMessage={handleMessage} backHref={backHref} />;
+  return (
+    <div className="min-h-dvh bg-bh-cal">
+      {viewer && <ApprovalViewerBar name={viewer} onLoggedOut={() => setState({ status: 'login' })} />}
+      <ClientApprovalView key={state.post.currentVersion ?? 1} post={state.post} onRespond={handleRespond} onMessage={handleMessage} backHref={backHref} />
+    </div>
+  );
 }
 
 function StatusScreen({ children }: { children: React.ReactNode }) {

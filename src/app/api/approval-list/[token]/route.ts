@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/utils/supabase/admin';
 import { houseLabel } from '@/lib/house';
 import { isVideoMedia } from '@/lib/media';
+import { getApprovalUser } from '@/lib/approvalAuth-server';
 
 // Rota pública da lista de aprovação: com um token ativo, devolve os vídeos em aprovação,
 // os com ajuste pedido e os aprovados ainda não publicados no Instagram (os mais recentes).
@@ -30,6 +31,8 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '');
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   const token = decodeURIComponent((await params).token).trim();
   if (!TOKEN_PATTERN.test(token)) return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
+  const viewer = await getApprovalUser();
+  if (!viewer) return NextResponse.json({ error: 'login_required' }, { status: 401, headers: noStore });
 
   const admin = createAdminClient();
   const { data: link, error: linkError } = await admin
@@ -100,5 +103,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
     };
   });
 
-  return NextResponse.json({ items }, { headers: noStore });
+  return NextResponse.json({ items, viewer: { name: viewer.name } }, { headers: noStore });
 }

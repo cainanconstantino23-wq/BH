@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GROUPS, STAGES, chatItems, edicaoCopyText, groupOf, stageOf, stagePath, timelineEvents } from './videoApproval.ts';
+import { GROUPS, STAGES, approverLabel, approverName, chatItems, edicaoCopyText, groupOf, isLinkLabel, stageOf, stagePath, timelineEvents } from './videoApproval.ts';
 
 const v = (version: number, decision = '', extra: Record<string, string> = {}) => ({
   version, decision, created_at: `2026-11-${10 + version}T12:00:00Z`, created_by_label: 'Ana', note: '', feedback: '', responded_at: '', responded_by_label: '', ...extra,
@@ -126,4 +126,14 @@ test('edicaoCopyText sem versões usa o vídeo e a resposta do post', () => {
   const d = JSON.parse(linha.slice('#edicao-daime '.length));
   assert.equal(d.pedido, 'Cortar o início');
   assert.equal(d.nome, 'Casa.mp4');
+});
+
+test('nome de quem usou o link de aprovação', () => {
+  assert.equal(approverLabel(' Renata '), 'Renata (link de aprovação)');
+  assert.equal(approverName('Renata (link de aprovação)'), 'Renata');
+  assert.equal(approverName('Aprovador pelo link'), 'Thereza');
+  assert.equal(approverName(''), 'Thereza');
+  assert.equal(isLinkLabel('Laura (link de aprovação)'), true);
+  assert.equal(isLinkLabel('Aprovador pelo link'), true);
+  assert.equal(isLinkLabel('Cainan Constantino'), false);
 });

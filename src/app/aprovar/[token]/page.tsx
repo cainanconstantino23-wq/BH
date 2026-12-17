@@ -8,11 +8,12 @@ import { CheckCircle2, ChevronRight, Film, LoaderCircle, PencilLine } from 'luci
 import { formatSchedule } from '@/components/approval/ClientApprovalView';
 import { MediaPreview } from '@/components/MediaPreview';
 import type { ApprovalListItem } from '@/app/api/approval-list/[token]/route';
+import { ApprovalLogin, ApprovalViewerBar } from '@/components/approval/ApprovalLogin';
 
 // Lista para o aprovador: vídeos em aprovação, em ajuste e aprovados num link só.
 // Cada cartão abre a página do post (/approval/[token]), que tem o botão de voltar para cá.
 
-type LoadState = { status: 'loading' } | { status: 'missing' } | { status: 'ready'; items: ApprovalListItem[] };
+type LoadState = { status: 'loading' } | { status: 'login' } | { status: 'missing' } | { status: 'ready'; items: ApprovalListItem[] };
 
 const coverSrc = (item: ApprovalListItem) =>
   item.mediaType === 'video' && item.coverUrl && !item.coverUrl.includes('#') ? `${item.coverUrl}#t=0.1` : item.coverUrl;
@@ -21,20 +22,35 @@ export default function ApprovalListPage() {
   const params = useParams();
   const token = typeof params?.token === 'string' ? decodeURIComponent(params.token).trim() : '';
   const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const [viewer, setViewer] = useState('');
+  const [session, setSession] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     fetch(`/api/approval-list/${encodeURIComponent(token)}`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
+        if (response.status === 401) return setState({ status: 'login' });
         if (!response.ok) return setState({ status: 'missing' });
-        const { items } = (await response.json()) as { items: ApprovalListItem[] };
+        const { items, viewer: who } = (await response.json()) as { items: ApprovalListItem[]; viewer?: { name: string } };
+        setViewer(who?.name ?? '');
         setState({ status: 'ready', items });
       })
       .catch(() => {
         if (!controller.signal.aborted) setState({ status: 'missing' });
       });
     return () => controller.abort();
-  }, [token]);
+  }, [token, session]);
+
+  if (state.status === 'login') {
+    return (
+      <ApprovalLogin
+        onLoggedIn={() => {
+          setState({ status: 'loading' });
+          setSession((n) => n + 1);
+        }}
+      />
+    );
+  }
 
   const pending = state.status === 'ready' ? state.items.filter((item) => item.status === 'pending') : [];
   const waiting = state.status === 'ready' ? state.items.filter((item) => item.status === 'changes_requested') : [];
@@ -42,6 +58,7 @@ export default function ApprovalListPage() {
 
   return (
     <main className="min-h-dvh bg-bh-cal font-display text-bh-tinta antialiased">
+      {state.status === 'ready' && viewer && <ApprovalViewerBar name={viewer} onLoggedOut={() => setState({ status: 'login' })} />}
       <div className="mx-auto max-w-6xl px-5 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-8 lg:pt-10">
         <Image
           src="/bahia-homes-logo.png"
@@ -89,7 +106,7 @@ export default function ApprovalListPage() {
               <section className="mt-14 border-t border-bh-linha pt-8">
                 <h2 className="text-[1.375rem] font-normal">Em ajuste pela equipe</h2>
                 <p className="mt-1.5 text-[0.95rem] text-bh-tinta-suave">
-                  Você pediu ajustes nestes. A nova versão aparece em &ldquo;Para aprovar&rdquo; quando a equipe enviar.
+                  Ajustes pedidos nestes. A nova versão aparece em &ldquo;Para aprovar&rdquo; quando a equipe enviar.
                 </p>
                 <div className="mt-6">
                   <ItemGrid items={waiting} listToken={token} muted />
@@ -101,7 +118,7 @@ export default function ApprovalListPage() {
               <section className="mt-14 border-t border-bh-linha pt-8">
                 <h2 className="text-[1.375rem] font-normal">Aprovados</h2>
                 <p className="mt-1.5 text-[0.95rem] text-bh-tinta-suave">
-                  Já aprovados por você. Saem daqui quando forem publicados.
+                  Já aprovados. Saem daqui quando forem publicados.
                 </p>
                 <div className="mt-6">
                   <ItemGrid items={approved} listToken={token} approved />

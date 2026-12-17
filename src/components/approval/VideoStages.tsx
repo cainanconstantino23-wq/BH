@@ -2,7 +2,7 @@
 
 import { Check, Clock, PenLine, RotateCw, Upload, X } from 'lucide-react';
 import type { ComponentType } from 'react';
-import { GROUPS, timelineEvents, type ApprovalGroup, type ApprovalStage, type TimelineVersion } from '@/lib/videoApproval';
+import { GROUPS, approverName, isLinkLabel, timelineEvents, type ApprovalGroup, type ApprovalStage, type TimelineVersion } from '@/lib/videoApproval';
 
 // Peças da Aprovação vídeos por etapas: cores, linha do tempo do topo e linha do tempo de cada vídeo.
 
@@ -77,9 +77,9 @@ const longDate = (iso: string) =>
 
 const EVENT_TITLE = {
   enviado: (version: number) => (version === 1 ? 'V1 enviada para aprovação' : `V${version} reenviada com as alterações`),
-  aprovado: 'Thereza aprovou',
-  alteracao: 'Thereza pediu alterações',
-  reprovado: 'Thereza reprovou',
+  aprovado: 'aprovou',
+  alteracao: 'pediu alterações',
+  reprovado: 'reprovou',
 };
 
 /** Linha do tempo de um vídeo: envios, respostas (com o comentário) e a espera atual. */
@@ -107,12 +107,12 @@ export function VideoTimeline({ versions }: { versions: TimelineVersion[] }) {
               <div className="min-w-0 text-xs">
                 <p className={`text-[13px] font-semibold ${event.kind === 'esperando' ? 'text-ink-muted' : 'text-ink'}`}>
                   {event.kind === 'esperando'
-                    ? 'Aguardando a resposta da Thereza'
+                    ? 'Aguardando resposta no link de aprovação'
                     : event.kind === 'reaberto'
                       ? 'Voltou para aguardando aprovação'
                     : event.kind === 'enviado'
                       ? EVENT_TITLE.enviado(event.version)
-                      : EVENT_TITLE[event.stage as 'aprovado' | 'alteracao' | 'reprovado']}
+                      : `${isLinkLabel(event.by) ? approverName(event.by) : event.by || 'Equipe'} ${EVENT_TITLE[event.stage as 'aprovado' | 'alteracao' | 'reprovado']}`}
                 </p>
                 {event.at && (
                   <p className="mt-0.5 text-ink-muted">

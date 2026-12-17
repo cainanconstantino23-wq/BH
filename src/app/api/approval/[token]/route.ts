@@ -8,6 +8,8 @@ import type {
   ClientApprovalVersion,
 } from '@/components/approval/ClientApprovalView';
 import { houseLabel } from '@/lib/house';
+import { approverName, isLinkLabel, LINK_RESPONDER } from '@/lib/videoApproval';
+import { getApprovalUser, type ApprovalUser } from '@/lib/approvalAuth-server';
 
 // Rota pública da página de aprovação. Usa a chave de serviço no servidor,
 // então continua funcionando quando o acesso anônimo à tabela posts for fechado.
@@ -34,8 +36,6 @@ function cleanToken(raw: string) {
 }
 
 const VERSION_COLUMNS = 'version, media_url, media_type, caption, note, created_at, decision, feedback, responded_at, responded_by_label';
-// Rótulo gravado pelo banco quando a resposta veio deste link (sem login).
-const LINK_RESPONDER = 'Aprovador pelo link';
 
 function mediaKind(url: string, type: string): 'image' | 'video' {
   const rawType = type.toLowerCase();
@@ -56,22 +56,30 @@ function toClientVersion(row: Record<string, unknown>): ClientApprovalVersion {
     feedback: readString(row.feedback),
     respondedAt: readString(row.responded_at),
     // decisão marcada por alguém da equipe no painel (não pela aprovadora no link)
-    decidedByTeam: DECISIONS.includes(decision) && Boolean(readString(row.responded_by_label)) && readString(row.responded_by_label) !== LINK_RESPONDER,
+    decidedByTeam: DECISIONS.includes(decision) && !isLinkLabel(readString(row.responded_by_label)),
+    respondedBy: DECISIONS.includes(decision) ? approverName(readString(row.responded_by_label)) : '',
   };
 }
 
-function toClientMessage(row: Record<string, unknown>): ClientApprovalMessage {
+function toClientMessage(row: Record<string, unknown>, viewer: ApprovalUser | null): ClientApprovalMessage {
   const team = row.author_kind === 'equipe';
+  const label = readString(row.author_label);
   return {
     id: Number(row.id),
     from: team ? 'equipe' : 'aprovadora',
-    author: team ? readString(row.author_label) || 'Equipe' : 'Você',
+    author: team ? label || 'Equipe' : approverName(label),
+    mine: !team && Boolean(viewer) && label === viewer?.label,
     text: readString(row.body),
     at: readString(row.created_at),
   };
 }
 
-function toClientPost(row: Record<string, unknown>, versionRows: Record<string, unknown>[], messageRows: Record<string, unknown>[] = []): ClientApprovalPost {
+function toClientPost(
+  row: Record<string, unknown>,
+  versionRows: Record<string, unknown>[],
+  messageRows: Record<string, unknown>[] = [],
+  viewer: ApprovalUser | null = null,
+): ClientApprovalPost {
   const mediaUrl = readString(row.image_url);
   const status = readString(row.approval_status) as ApprovalStatus;
   const versions = versionRows.map(toClientVersion).sort((a, b) => a.version - b.version);
@@ -88,7 +96,7 @@ function toClientPost(row: Record<string, unknown>, versionRows: Record<string, 
     clientFeedback: readString(row.client_feedback),
     currentVersion: versions.at(-1)?.version ?? 1,
     versions,
-    messages: messageRows.map(toClientMessage),
+    messages: messageRows.map((m) => toClientMessage(m, viewer)),
   };
 }
 
@@ -130,9 +138,13 @@ async function findPost(token: string) {
   return { supabase, row: data as Record<string, unknown> | null, error };
 }
 
+const loginRequired = () => NextResponse.json({ error: 'login_required' }, { status: 401, headers: noStore });
+
 export async function GET(request: Request, { params }: RouteParams) {
   const token = cleanToken((await params).token);
   if (!token) return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
+  const viewer = await getApprovalUser();
+  if (!viewer) return loginRequired();
 
   const { supabase, row, error } = await findPost(token);
   if (error) {
@@ -149,12 +161,14 @@ export async function GET(request: Request, { params }: RouteParams) {
   }
 
   const [versions, messages] = await Promise.all([loadVersions(supabase, row.id), loadMessages(supabase, row.id)]);
-  return NextResponse.json({ post: toClientPost(row, versions, messages) }, { headers: noStore });
+  return NextResponse.json({ post: toClientPost(row, versions, messages, viewer), viewer: { name: viewer.name } }, { headers: noStore });
 }
 
 export async function POST(request: Request, { params }: RouteParams) {
   const token = cleanToken((await params).token);
   if (!token) return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
+  const viewer = await getApprovalUser();
+  if (!viewer) return loginRequired();
 
   let body: unknown;
   try {
@@ -163,7 +177,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: 'invalid_body' }, { status: 400, headers: noStore });
   }
 
-  // Mensagem da Thereza no chat (não muda o status)
+  // Mensagem de quem está logado no link (não muda o status); todos que entram no link veem
   const rawMessage = (body as { message?: unknown })?.message;
   if (typeof rawMessage === 'string') {
     const text = rawMessage.trim();
@@ -177,7 +191,7 @@ export async function POST(request: Request, { params }: RouteParams) {
       post_id: found.row.id,
       version: versionsNow.at(-1)?.version ?? 1,
       author_kind: 'aprovadora',
-      author_label: 'Thereza (link de aprovação)',
+      author_label: viewer.label,
       body: text,
     });
     if (insertError) {
@@ -185,7 +199,7 @@ export async function POST(request: Request, { params }: RouteParams) {
       return NextResponse.json({ error: 'message_failed' }, { status: 500, headers: noStore });
     }
     const messagesNow = await loadMessages(found.supabase, found.row.id);
-    return NextResponse.json({ post: toClientPost(found.row, versionsNow, messagesNow) }, { headers: noStore });
+    return NextResponse.json({ post: toClientPost(found.row, versionsNow, messagesNow, viewer) }, { headers: noStore });
   }
 
   const decision = (body as { decision?: unknown })?.decision;
@@ -216,7 +230,7 @@ export async function POST(request: Request, { params }: RouteParams) {
   const latestVersion = versionsBefore.reduce((max, v) => Math.max(max, typeof v.version === 'number' ? v.version : 0), 0);
   if (answeredVersion !== null && latestVersion > 0 && answeredVersion !== latestVersion) {
     return NextResponse.json(
-      { error: 'new_version', post: toClientPost(row, versionsBefore, await loadMessages(supabase, row.id)) },
+      { error: 'new_version', post: toClientPost(row, versionsBefore, await loadMessages(supabase, row.id), viewer) },
       { status: 409, headers: noStore },
     );
   }
@@ -236,11 +250,23 @@ export async function POST(request: Request, { params }: RouteParams) {
   }
   if (!updated) {
     return NextResponse.json(
-      { error: 'already_answered', post: toClientPost(row, versionsBefore, await loadMessages(supabase, row.id)) },
+      { error: 'already_answered', post: toClientPost(row, versionsBefore, await loadMessages(supabase, row.id), viewer) },
       { status: 409, headers: noStore },
     );
   }
 
+  // O gatilho grava "Aprovador pelo link"; troca pelo nome de quem respondeu.
+  const answered = answeredVersion ?? (latestVersion || null);
+  if (answered) {
+    const { error: labelError } = await supabase
+      .from('post_versions')
+      .update({ responded_by_label: viewer.label })
+      .eq('post_id', row.id)
+      .eq('version', answered)
+      .eq('responded_by_label', LINK_RESPONDER);
+    if (labelError) console.warn('Não foi possível gravar quem respondeu:', labelError.message);
+  }
+
   const [versionsAfter, messagesAfter] = await Promise.all([loadVersions(supabase, row.id), loadMessages(supabase, row.id)]);
-  return NextResponse.json({ post: toClientPost(updated as Record<string, unknown>, versionsAfter, messagesAfter) }, { headers: noStore });
+  return NextResponse.json({ post: toClientPost(updated as Record<string, unknown>, versionsAfter, messagesAfter, viewer) }, { headers: noStore });
 }
