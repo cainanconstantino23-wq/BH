@@ -979,7 +979,12 @@ export default function ApprovalSectionOrange() {
                     {activeViewers > 0 && (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 animate-pulse">
                         <span className="h-2 w-2 rounded-full bg-emerald-500"></span>
-                        {activeNames.length > 0 ? `${activeNames.join(', ')} vendo agora` : `${activeViewers} visualizando agora`}
+                        {(() => {
+                          // páginas abertas antes do login por pessoa não mandam o nome
+                          const unnamed = Math.max(0, activeViewers - activeNames.length);
+                          if (activeNames.length === 0) return `${activeViewers} ${activeViewers === 1 ? 'pessoa' : 'pessoas'} vendo agora (sem nome)`;
+                          return `${activeNames.join(', ')}${unnamed ? ` e mais ${unnamed}` : ''} vendo agora`;
+                        })()}
                       </span>
                     )}
 
