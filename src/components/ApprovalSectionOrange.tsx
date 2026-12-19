@@ -107,6 +107,10 @@ export default function ApprovalSectionOrange() {
   const [copiedEdicao, setCopiedEdicao] = useState<string | null>(null);
   // relógio para o "vendo agora" expirar sozinho (sinal da página a cada 20 s)
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // "N acessos" abre a lista de quem já viu o vídeo no link
+  const [accessOpen, setAccessOpen] = useState(false);
+  const closeAccess = useCallback(() => setAccessOpen(false), []);
+  const accessDismiss = useDismiss(accessOpen, closeAccess);
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 10000);
     return () => window.clearInterval(timer);
@@ -359,8 +363,20 @@ export default function ApprovalSectionOrange() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'post_messages', filter: `post_id=eq.${selectedPost.id}` }, () => {
         void refreshPostsRef.current();
       })
-      // alguém abriu o vídeo no link ou a página dele deu sinal: atualiza "Visto" e "vendo agora" sem recarregar tudo
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'approval_views', filter: `post_id=eq.${selectedPost.id}` }, (payload) => {
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(chatChannel);
+      supabase.removeChannel(dbChannel);
+    };
+  }, [selectedPost?.id, selectedPost?.approval_token]);
+
+  // Quem abriu um vídeo no link ou a página dele deu sinal (qualquer vídeo): atualiza "Visto", "acessos"
+  // e o "vendo agora" da lista sem recarregar tudo.
+  useEffect(() => {
+    const viewsChannel = supabase
+      .channel('approval_views_all')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'approval_views' }, (payload) => {
         const row = payload.new as Record<string, unknown> | undefined;
         if (!row || !row.approval_user_id) return;
         const text = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -374,16 +390,15 @@ export default function ApprovalSectionOrange() {
         };
         const merge = (list: ApprovalViewer[]) =>
           [next, ...list.filter((v) => v.user_id !== next.user_id)].sort((a, b) => b.last_viewed_at.localeCompare(a.last_viewed_at));
-        setSelectedPost((prev) => (prev && prev.id === selectedPost.id ? { ...prev, viewers: merge(prev.viewers) } : prev));
-        setPosts((prev) => prev.map((p) => (p.id === selectedPost.id ? { ...p, viewers: merge(p.viewers) } : p)));
+        const postId = String(row.post_id);
+        setSelectedPost((prev) => (prev && String(prev.id) === postId ? { ...prev, viewers: merge(prev.viewers) } : prev));
+        setPosts((prev) => prev.map((p) => (String(p.id) === postId ? { ...p, viewers: merge(p.viewers) } : p)));
       })
       .subscribe();
-
     return () => {
-      supabase.removeChannel(chatChannel);
-      supabase.removeChannel(dbChannel);
+      supabase.removeChannel(viewsChannel);
     };
-  }, [selectedPost?.id, selectedPost?.approval_token]);
+  }, []);
 
   // muda a data planejada/agendada do vídeo (mesmas colunas que a Grade do feed usa)
   const savePlanned = async (postId: ApprovalPost['id'], date: string, hour: number) => {
@@ -917,12 +932,13 @@ export default function ApprovalSectionOrange() {
                               const itemStage = stageOf(p.approval_status, p.versions.length);
                               const lastFeedback = p.versions.at(-1)?.feedback || p.client_feedback || '';
                               const sentAt = p.versions.at(-1)?.created_at || p.created_at || '';
+                              const watching = onlineNames(p.viewers, nowMs);
                               return (
                                 <button
                                   key={p.id}
                                   type="button"
                                   aria-pressed={selected}
-                                  onClick={() => { setSelectedPost(p); setViewVersion(null); setConfirmVersionDelete(null); }}
+                                  onClick={() => { setSelectedPost(p); setViewVersion(null); setConfirmVersionDelete(null); setAccessOpen(false); }}
                                   className={`grid w-full grid-cols-[2.75rem_1fr_auto] items-center gap-2.5 rounded-control p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
                                     selected ? 'bg-accent text-white' : 'hover:bg-surface-muted/80'
                                   }`}
@@ -946,6 +962,12 @@ export default function ApprovalSectionOrange() {
                                               : 'Sem data planejada'}
                                       </span>
                                     </span>
+                                    {watching.length > 0 && (
+                                      <span className={`mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] font-semibold ${selected ? 'text-white' : 'text-emerald-700'}`}>
+                                        <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />
+                                        <span className="truncate">{watching.join(', ')} vendo agora</span>
+                                      </span>
+                                    )}
                                     <StagePathBars path={path} label={`Caminho: ${path.map((id) => STAGES.find((s) => s.id === id)?.label).join(', ')}`} />
                                   </span>
                                   <span className={`self-start pt-0.5 text-[11px] tabular-nums ${selected ? 'text-white/80' : 'text-ink-muted'}`}>
@@ -996,9 +1018,26 @@ export default function ApprovalSectionOrange() {
                     })()}
 
                     {/* Contador de Visualizações Totais */}
-                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-canvas px-2.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                      <Eye size={12} />
-                      {selectedPost.views_count || 0} acessos
+                    <span className="relative">
+                      <button
+                        type="button"
+                        aria-expanded={accessOpen}
+                        aria-haspopup="dialog"
+                        onClick={() => setAccessOpen((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-full border border-border bg-canvas px-2.5 py-0.5 text-[10px] font-medium text-ink-muted transition-colors hover:border-accent hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+                      >
+                        <Eye size={12} />
+                        {selectedPost.views_count || 0} acessos
+                        {selectedPost.viewers.length > 0 && ` · ${selectedPost.viewers.length} ${selectedPost.viewers.length === 1 ? 'pessoa' : 'pessoas'}`}
+                      </button>
+                      {accessOpen && (
+                        <>
+                          <div aria-hidden="true" className="fixed inset-0 z-40" {...accessDismiss} />
+                          <div role="dialog" aria-label="Quem já viu este vídeo" className="absolute left-0 top-full z-50 mt-2 w-[min(22rem,80vw)] rounded-panel border border-border bg-surface p-3 shadow-xl">
+                            <ApprovalViewers viewers={selectedPost.viewers} online={onlineNames(selectedPost.viewers, nowMs)} />
+                          </div>
+                        </>
+                      )}
                     </span>
                   </div>
 
